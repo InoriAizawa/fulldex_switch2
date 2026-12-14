@@ -81,6 +81,7 @@ extern "C" int pk_wide_take_fail;   // pk_wide.c, test log only
 #include "pokedaisy/wide_camera.h"
 #if defined(__SWITCH__)
 #include <switch.h>
+#include <malloc.h>
 #endif
 
 #include "android.h"
@@ -119,6 +120,13 @@ constexpr int GbaW = 240, GbaH = 160;
 constexpr int MaxExtra = 112;                 // the most the game patches support a side
 constexpr int MaxW = GbaW + 2 * MaxExtra;     // 464
 constexpr double Fps = 60.0;                  // the GBA's 59.73 is run at the screen's 60
+#if defined(__SWITCH2__)
+// Direct audren path, the same design as mGBA's Switch frontend (and GBA-kaiHEN):
+// mGBA's postAudioBuffer callback hands complete 1024-sample native-rate buffers to
+// audren; six wave buffers give about 187 ms of headroom.
+constexpr size_t AudrenSamples = 1024;
+constexpr int AudrenBuffers = 6;
+#endif
 
 // GBA keys, as mGBA numbers them.
 enum GbaKey { K_A, K_B, K_SELECT, K_START, K_RIGHT, K_LEFT, K_UP, K_DOWN, K_R, K_L };
@@ -181,6 +189,9 @@ const std::vector<Setting>& SettingsList()
           "HOW THE GBA'S SMALL PICTURE IS ENLARGED TO YOUR SCREEN. SHARP: CRISP SQUARE PIXELS THAT FILL THE SCREEN. "
           "SMOOTH: THE PIXELS' EDGES SOFTENED. PIXEL PERFECT: ONLY WHOLE-NUMBER ZOOMS (4X, 5X, NEVER 4.5X), SO EVERY "
           "PIXEL IS EXACTLY THE SAME SIZE, WITH A THIN BLACK BORDER." },
+        { "vsync", "VSYNC", onOff, "1",
+          "ON: EACH PICTURE WAITS FOR THE SCREEN'S REFRESH. OFF: THE PICTURE IS SHOWN AS SOON AS IT IS MADE AND THE "
+          "GAME IS PACED BY THE CLOCK; TRY IT IF VSYNC CAUSES STUTTER." },
         { "hd_filter", "HD FILTER", onOff, "0",
           "ON: THE PIXEL ART IS REDRAWN WITH SMOOTH EDGES AND CURVES (XBRZ). OFF: THE GAME'S OWN PIXELS." },
         { "lcd", "LCD EFFECT", onOff, "0", "ON: A FAINT GRID BETWEEN THE PIXELS, LIKE A GBA'S OWN SCREEN." },
@@ -692,6 +703,7 @@ struct App
     bool embedded = false;
     std::string listCache;   // what each ROM is (Games::Scan): saves/rom-list.txt
     bool realTime = true;  // paced and drawn as for play (tests: only with GBAW_TEST_REALTIME)
+    bool vsyncWanted = true; // the VSYNC setting; false: clock pacing, never lock to measured presents
     int maxTex = 8192;
     unsigned long long gameFrames = 0;
     bool shotTaken = false;
@@ -922,6 +934,25 @@ struct App
     struct mAudioResampler resampler{};
     struct mAudioBuffer audioOut{};
     std::vector<int16_t> audioTmp;
+    // Audio queue health, logged every 60 frames: bytes queued, target, underruns,
+    // overflows and frames where the resampler produced no samples.
+    unsigned long long audioCalls = 0, audioUnder = 0, audioOver = 0, audioEmpty = 0;
+    double audioQMin = 1e9, audioQMax = 0, audioQSum = 0;
+#if defined(__SWITCH2__)
+    // Direct audren output: mGBA posts complete native-rate buffers from inside
+    // core->runFrame; six audren wave buffers carry them to the audio renderer.
+    static inline App* sAudrenApp = nullptr;
+    struct mAVStream audrenStream{};
+    AudioDriver audrenDriver{};
+    AudioDriverWaveBuf audrenWaveBufs[AudrenBuffers]{};
+    int16_t* audrenPool = nullptr;
+    bool audrenReady = false;
+    bool audrenVoiceInit = false;
+    bool audrenFastForward = false;
+    unsigned long long audrenSubmits = 0, audrenWaits = 0, audrenSkips = 0;
+    unsigned long long audrenSafetyDrops = 0, audrenCalls = 0;
+    double audrenRate = 0;
+#endif
 
     // Input
     Pads pads;
@@ -1041,14 +1072,19 @@ struct App
             SDL_FreeSurface(icon);
         }
 #endif
+        const bool wantVsync = set.Get("vsync") != "0";
+        vsyncWanted = wantVsync;
         if (!realTime)
             // (Tests draw in software, unless GBAW_TEST_GPU asks for the graphics card's path.)
             ren = SDL_CreateRenderer(win, -1, (getenv("GBAW_TEST_GPU") ? SDL_RENDERER_ACCELERATED : SDL_RENDERER_SOFTWARE) | SDL_RENDERER_TARGETTEXTURE);
         else
         {
-            ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_TARGETTEXTURE);
-            if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_TARGETTEXTURE);
+            const Uint32 syncFlag = wantVsync ? SDL_RENDERER_PRESENTVSYNC : 0;
+            ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | syncFlag | SDL_RENDERER_TARGETTEXTURE);
+            if (!ren) ren = SDL_CreateRenderer(win, -1, syncFlag | SDL_RENDERER_TARGETTEXTURE);
             if (!ren) ren = SDL_CreateRenderer(win, -1, 0);
+            if (ren && !wantVsync) SDL_GL_SetSwapInterval(0);
+            else if (ren) SDL_GL_SetSwapInterval(1); // (the renderer flag alone did not reach EGL)
 #if defined(__linux__) && !defined(__ANDROID__)
             // Linux on a screen at 120, 180 or 240 Hz (a Steam Deck docked at 120, #173): the driver
             // holds each picture for 2, 3 or 4 refreshes, so they come back 60 a second and Run()
@@ -1068,8 +1104,19 @@ struct App
         }
         if (!ren) return false;
         SDL_RendererInfo info;
-        if (!SDL_GetRendererInfo(ren, &info) && info.max_texture_width > 0)
+        const bool infoOk = !SDL_GetRendererInfo(ren, &info);
+        if (infoOk && info.max_texture_width > 0)
             maxTex = std::min(info.max_texture_width, info.max_texture_height);
+        {
+            int ow = 0, oh = 0;
+            SDL_GetRendererOutputSize(ren, &ow, &oh);
+            fprintf(stderr, "[gba] renderer: %s, output %dx%d\n",
+                    infoOk && info.name ? info.name : "?", ow, oh);
+            fprintf(stderr, "[gba] display: widescreen=%s scaling=%s vsync=%d hd=%d lcd=%d colour=%d zoom=%d\n",
+                    set.Get("widescreen").c_str(), set.Get("scaling").c_str(), (int)wantVsync,
+                    set.Get("hd_filter") == "1", set.Get("lcd") == "1", set.Get("colour") == "1",
+                    set.Get("zoom") == "1");
+        }
         gameTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, MaxW, GbaH);
         if (!gameTex) return false;
         SDL_SetTextureScaleMode(gameTex, SDL_ScaleModeNearest);
@@ -1094,14 +1141,208 @@ struct App
     // frames queued it ran dry between them, and anything over ten frames was thrown away,
     // both heard as crackling).
 
+#if defined(__SWITCH2__)
+    static void AudrenPostAudioBufferThunk(struct mAVStream*, struct mAudioBuffer* buffer)
+    {
+        if (sAudrenApp) sAudrenApp->AudrenPostAudioBuffer(buffer);
+    }
+
+    // Called by mGBA from inside core->runFrame whenever a complete 1024-sample
+    // native-rate buffer is ready. Submit it straight to audren, waiting for a
+    // wave buffer only when all six are busy (the reference mGBA Switch path).
+    void AudrenPostAudioBuffer(struct mAudioBuffer* buffer)
+    {
+        if (!audrenReady || !core)
+        {
+            mAudioBufferClear(buffer);
+            return;
+        }
+        if (audrenFastForward)
+        {
+            audrenSkips++;
+            mAudioBufferClear(buffer);
+            return;
+        }
+        int i;
+        int waited = 0;
+        for (;;)
+        {
+            audrvUpdate(&audrenDriver);
+            for (i = 0; i < AudrenBuffers; ++i)
+            {
+                if (audrenWaveBufs[i].state == AudioDriverWaveBufState_Free ||
+                    audrenWaveBufs[i].state == AudioDriverWaveBufState_Done)
+                    break;
+            }
+            if (i < AudrenBuffers) break;
+            if (waited >= 50)
+            {
+                // (~250 ms: six full buffers should free one within ~31 ms. Never
+                // let a stuck voice freeze the emulator.)
+                audrenSafetyDrops++;
+                mAudioBufferClear(buffer);
+                return;
+            }
+            audrenWaits++;
+            audrenWaitFrame();
+            waited++;
+        }
+        int16_t* dest = audrenPool + (size_t)i * AudrenSamples * 2;
+        const size_t got = mAudioBufferRead(buffer, dest, AudrenSamples);
+        if (got < AudrenSamples)
+            memset(dest + got * 2, 0, (AudrenSamples - got) * 2 * sizeof(int16_t));
+        armDCacheFlush(dest, AudrenSamples * 2 * sizeof(int16_t));
+        audrvVoiceAddWaveBuf(&audrenDriver, 0, &audrenWaveBufs[i]);
+        if (!audrvVoiceIsPlaying(&audrenDriver, 0))
+            audrvVoiceStart(&audrenDriver, 0);
+        audrvUpdate(&audrenDriver);
+        audrenSubmits++;
+    }
+
+    void OpenAudren()
+    {
+        // (No SDL audio device on Switch 2: SDL's audio subsystem is released so
+        // libnx audren owns the audio renderer.)
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        AudioRendererConfig config{};
+        config.output_rate = AudioRendererOutputRate_48kHz;
+        config.num_voices = 24;
+        config.num_effects = 0;
+        config.num_sinks = 1;
+        config.num_mix_objs = 1;
+        config.num_mix_buffers = 2;
+        Result rc = audrenInitialize(&config);
+        if (R_FAILED(rc))
+        {
+            fprintf(stderr, "[gba] audrenInitialize failed: 0x%x\n", (unsigned)rc);
+            return;
+        }
+        rc = audrvCreate(&audrenDriver, &config, 2);
+        if (R_FAILED(rc))
+        {
+            fprintf(stderr, "[gba] audrvCreate failed: 0x%x\n", (unsigned)rc);
+            audrenExit();
+            return;
+        }
+        const size_t bytes = AudrenSamples * AudrenBuffers * 2 * sizeof(int16_t);
+        audrenPool = (int16_t*)memalign(AUDREN_MEMPOOL_ALIGNMENT, bytes);
+        if (!audrenPool)
+        {
+            fprintf(stderr, "[gba] audren buffer allocation failed\n");
+            audrvClose(&audrenDriver);
+            audrenExit();
+            return;
+        }
+        memset(audrenPool, 0, bytes);
+        const int mempool = audrvMemPoolAdd(&audrenDriver, audrenPool, bytes);
+        audrvMemPoolAttach(&audrenDriver, mempool);
+        const u8 channels[] = { 0, 1 };
+        audrvDeviceSinkAdd(&audrenDriver, AUDREN_DEFAULT_DEVICE_NAME, 2, channels);
+        audrvUpdate(&audrenDriver);
+        rc = audrenStartAudioRenderer();
+        if (R_FAILED(rc))
+        {
+            fprintf(stderr, "[gba] audrenStartAudioRenderer failed: 0x%x\n", (unsigned)rc);
+            free(audrenPool);
+            audrenPool = nullptr;
+            audrvClose(&audrenDriver);
+            audrenExit();
+            return;
+        }
+        for (int i = 0; i < AudrenBuffers; i++)
+        {
+            audrenWaveBufs[i] = {};
+            audrenWaveBufs[i].data_raw = audrenPool;
+            audrenWaveBufs[i].size = bytes;
+            audrenWaveBufs[i].start_sample_offset = (s32)(AudrenSamples * i);
+            audrenWaveBufs[i].end_sample_offset = (s32)(AudrenSamples * (i + 1));
+        }
+        audrenStream = {};
+        audrenStream.postAudioBuffer = AudrenPostAudioBufferThunk;
+        audrenReady = true;
+        fprintf(stderr, "[gba] sound: audren 48000 Hz, %d x %zu samples\n", AudrenBuffers, AudrenSamples);
+        fflush(stderr);
+    }
+
+    void CloseAudren()
+    {
+        if (!audrenReady) return;
+        sAudrenApp = nullptr;
+        audrvVoiceStop(&audrenDriver, 0);
+        audrvUpdate(&audrenDriver);
+        audrvClose(&audrenDriver);
+        audrenExit();
+        free(audrenPool);
+        audrenPool = nullptr;
+        audrenReady = false;
+        audrenVoiceInit = false;
+    }
+
+    void AudrenStartGame()
+    {
+        if (!audrenReady || !core) return;
+        sAudrenApp = nullptr;
+        if (audrenVoiceInit)
+        {
+            audrvVoiceStop(&audrenDriver, 0);
+            audrvUpdate(&audrenDriver);
+        }
+        for (int i = 0; i < AudrenBuffers; i++)
+        {
+            audrenWaveBufs[i].state = AudioDriverWaveBufState_Free;
+            audrenWaveBufs[i].is_looping = false;
+            audrenWaveBufs[i].next = nullptr;
+            audrenWaveBufs[i].sequence_id = 0;
+        }
+        const double ratio = mCoreCalculateFramerateRatio(core, Fps);
+        const unsigned sampleRate = core->audioSampleRate(core);
+        audrenRate = sampleRate / ratio;
+        audrvVoiceInit(&audrenDriver, 0, 2, PcmFormat_Int16, (int)audrenRate);
+        audrvVoiceSetDestinationMix(&audrenDriver, 0, AUDREN_FINAL_MIX_ID);
+        audrvVoiceSetMixFactor(&audrenDriver, 0, 1.0f, 0, 0);
+        audrvVoiceSetMixFactor(&audrenDriver, 0, 0.0f, 0, 1);
+        audrvVoiceSetMixFactor(&audrenDriver, 0, 0.0f, 1, 0);
+        audrvVoiceSetMixFactor(&audrenDriver, 0, 1.0f, 1, 1);
+        audrvVoiceSetVolume(&audrenDriver, 0, 1.0f);
+        audrvUpdate(&audrenDriver);
+        audrenVoiceInit = true;
+        audrenSubmits = audrenWaits = audrenSkips = 0;
+        audrenSafetyDrops = audrenCalls = 0;
+        audrenFastForward = false;
+        audrenStream = {};
+        audrenStream.postAudioBuffer = AudrenPostAudioBufferThunk;
+        sAudrenApp = this;
+        core->setAVStream(core, &audrenStream);
+        fprintf(stderr, "[gba] audren voice %.0f Hz (game %u Hz)\n", audrenRate, sampleRate);
+        fflush(stderr);
+    }
+
+    void AudrenStopGame()
+    {
+        sAudrenApp = nullptr;
+        if (core) core->setAVStream(core, nullptr);
+        if (audrenReady && audrenVoiceInit)
+        {
+            audrvVoiceStop(&audrenDriver, 0);
+            audrvUpdate(&audrenDriver);
+        }
+        audrenFastForward = false;
+    }
+#endif
+
     void OpenAudio()
     {
+#if defined(__SWITCH2__)
+        OpenAudren();
+        mAudioBufferInit(&audioOut, 16384, 2);
+        audioTmp.resize(16384 * 2);
+#else
         SDL_AudioSpec want{};
         want.freq = 48000;
         want.format = AUDIO_S16SYS;
         want.channels = 2;
 #if defined(__SWITCH__)
-        // (The Switch: with 512-sample buffers its sound thread ran dry between them and played
+        // (The Switch 1: with 512-sample buffers its sound thread ran dry between them and played
         // about 41,000 samples a second instead of 48,000, so sound piled up and was thrown away:
         // crackly and sped up. The DS games use 1024.)
         want.samples = 2048;
@@ -1117,6 +1358,27 @@ struct App
         fprintf(stderr, "[gba] sound: %d Hz, %d samples a buffer\n", have.freq, (int)have.samples);
         mAudioBufferInit(&audioOut, 16384, 2);
         audioTmp.resize(16384 * 2);
+#endif
+    }
+
+    // Fill the device queue with silence, so it does not start (or resume)
+    // with an empty queue and underrun while the game supplies its first frames.
+    // This fills the same 200 ms room the queue is allowed to use, not just the
+    // steady-state target: the first seconds of a game are heavier than play.
+    void PrefillAudio()
+    {
+#if defined(__SWITCH2__)
+        return; // (audren is driven by core->postAudioBuffer; no queue prefill)
+#else
+        if (!audio) return;
+        const double frameBytes = have.freq / Fps * 4;
+        const double target = std::max(frameBytes * 4, have.samples * 4.0 * 2);
+        const double room = std::max(frameBytes * 10, target * 3);
+        const size_t frames = (size_t)(room / 4);
+        std::vector<int16_t> silence(frames * 2, 0);
+        SDL_QueueAudio(audio, silence.data(), (Uint32)(silence.size() * 2));
+        fprintf(stderr, "[gba] sound prefill: %zu bytes\n", silence.size() * 2);
+#endif
     }
 
     bool ffWas = false;
@@ -1128,6 +1390,30 @@ struct App
     uint32_t ffKey = 0, ffKeyAt = 0;
     void Sound(bool queue, bool ff = false)
     {
+#if defined(__SWITCH2__)
+        if (!core) return;
+        if (!audrenReady)
+        {
+            mAudioBufferClear(core->getAudioBuffer(core));
+            return;
+        }
+        (void)queue;
+        (void)ff;
+        audrenCalls++;
+        if (audrenCalls % 60 == 0)
+        {
+            int busy = 0;
+            for (int i = 0; i < AudrenBuffers; i++)
+            {
+                const AudioDriverWaveBufState st = audrenWaveBufs[i].state;
+                if (st != AudioDriverWaveBufState_Free && st != AudioDriverWaveBufState_Done)
+                    busy++;
+            }
+            fprintf(stderr, "[gba-audio] audren submits=%llu waits=%llu skips=%llu safety=%llu busy=%d/%d\n",
+                    audrenSubmits, audrenWaits, audrenSkips, audrenSafetyDrops, busy, AudrenBuffers);
+            fflush(stderr);
+        }
+#else
         if (!core) return;
         struct mAudioBuffer* buf = core->getAudioBuffer(core);
         if (!audio)
@@ -1185,13 +1471,33 @@ struct App
             n = queue ? (size_t)ffAudio.PullFrames(audioTmp.data(), std::min(want, (int)(audioTmp.size() / 2)), have.freq) : 0;
         }
         const double room = std::max(frameBytes * 10, target * 3);
-        if (queue && n && queued < room)
+        const double queuedBefore = SDL_GetQueuedAudioSize(audio);
+        if (queue && n && queuedBefore < room)
         {
             SDL_QueueAudio(audio, audioTmp.data(), (Uint32)(n * 4));
             // (Tests: GBAW_AUDIO_DUMP=file, everything sent to the device, raw 16-bit stereo.)
             static FILE* dump = getenv("GBAW_AUDIO_DUMP") ? fopen(getenv("GBAW_AUDIO_DUMP"), "wb") : nullptr;
             if (dump) fwrite(audioTmp.data(), 4, n, dump);
         }
+        const double queuedAfter = SDL_GetQueuedAudioSize(audio);
+        audioCalls++;
+        audioQSum += queuedAfter;
+        audioQMin = std::min(audioQMin, queuedAfter);
+        audioQMax = std::max(audioQMax, queuedAfter);
+        if (queuedBefore < deviceBytes) audioUnder++;
+        if (queuedBefore > room) audioOver++;
+        if (n == 0) audioEmpty++;
+        if (audioCalls % 60 == 0)
+        {
+            fprintf(stderr, "[gba-audio] q %.0f..%.0f avg %.0f target %.0f device %.0f n=%zu nudge=%.4f under=%llu over=%llu empty=%llu\n",
+                    audioQMin, audioQMax, audioQSum / 60.0, target, deviceBytes, n, nudge,
+                    audioUnder, audioOver, audioEmpty);
+            fflush(stderr);
+            audioQMin = 1e9;
+            audioQMax = 0;
+            audioQSum = 0;
+        }
+#endif
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1233,11 +1539,19 @@ struct App
         opts.audioBuffers = 4096;
         mCoreConfigLoadDefaults(&core->config, &opts);
         mCoreConfigSetDefaultValue(&core->config, "idleOptimization", "detect");
+        mCoreLoadConfig(core);
+        // mCoreLoadConfig reads config.ini and clears the config table, wiping a value set before
+        // it. Set the wide width after the load, then apply it before the video buffer is made.
         wideExtra = WantedExtra();
         mCoreConfigSetIntValue(&core->config, "gba.wideExtra", wideExtra);
-        mCoreLoadConfig(core);
+        core->reloadConfigOption(core, "gba.wideExtra", nullptr);
         core->setVideoBuffer(core, video.data(), MaxW);
+#if defined(__SWITCH2__)
+        // (One audren wave buffer is exactly AudrenSamples; postAudioBuffer fills each one.)
+        core->setAudioBufferSize(core, AudrenSamples);
+#else
         core->setAudioBufferSize(core, 4096);
+#endif
         struct VFile* vf = VFileMemChunk(rom.data(), rom.size());
         if (!vf || !core->loadROM(core, vf))
         {
@@ -1336,11 +1650,17 @@ struct App
         fastToggle = set.Get("fast_lock") == "1";
         holdKeys = true;
         mAudioResamplerInit(&resampler, mINTERPOLATOR_SINC);
+#if defined(__SWITCH2__)
+        AudrenStartGame();
+        PrefillAudio();
+#else
         if (audio)
         {
             SDL_ClearQueuedAudio(audio);
+            PrefillAudio();
             SDL_PauseAudioDevice(audio, 0);
         }
+#endif
         if (g.patch.empty()) Toast("NO WIDESCREEN FOR THIS ROM: " + g.why, 4000);
         else if (g.forced && !ownShape) Toast("ROM HACK: GLITCHY SIDES? TRY ASPECT RATIO 3:2", 6000);
 #ifdef GBAW_EMBEDDED
@@ -1374,6 +1694,9 @@ struct App
             SDL_PauseAudioDevice(audio, 1);
             SDL_ClearQueuedAudio(audio);
         }
+#if defined(__SWITCH2__)
+        AudrenStopGame();
+#endif
         mAudioResamplerDeinit(&resampler);
         ffMusic.Stop();
         fly.Forget();
@@ -1443,6 +1766,9 @@ struct App
         win = nullptr;
         if (audio) SDL_CloseAudioDevice(audio);
         audio = 0;
+#if defined(__SWITCH2__)
+        CloseAudren();
+#endif
         pads.CloseAll();
     }
 
@@ -1788,6 +2114,9 @@ struct App
         if (!paused) ShinyAlertFrame();
         if (!paused) ItemPopupFrame();
         if (!paused) LevelCapFrame();
+#if defined(__SWITCH2__)
+        audrenFastForward = ff || (tapSlow && set.Get("ff_mute") == "1");
+#endif
         core->runFrame(core);
         fly.FrameEnded();
         if (!paused) { FlyFrame(); TmFrame(); }
@@ -2025,7 +2354,7 @@ struct App
 #endif
         if (IsSettingsPage())
         {
-            static const char* const display[] = { "widescreen", "fullscreen", "scaling", "hd_filter", "lcd", "colour", "zoom", "zoom_text", "day_night", "follower", "nav_style", "repel_prompt", "show_fps" };
+            static const char* const display[] = { "widescreen", "fullscreen", "scaling", "vsync", "hd_filter", "lcd", "colour", "zoom", "zoom_text", "day_night", "follower", "nav_style", "repel_prompt", "show_fps" };
             static const char* const sound[] = { "volume", "ff_mute" };
             static const char* const controls[] = { "gba_start", "buttons", "fast_lock", "ff_speed", "fast_button", "auto_state", "auto_resume" };
             static const char* const gameplay[] = { "instant_text", "reusable_tms", "no_hms", "exp_share", "shiny_alert", "item_popups", "move_advice", "egg_preview", "level_cap", "run_indoors", "wild_encounters", "shiny_odds", "battle_speed", "text_speed", "bike_speed", "surf_speed", "fly_on", "flight_clouds" };
@@ -2166,7 +2495,12 @@ struct App
 #endif
         paused = false;
         holdKeys = true;
-        if (audio) SDL_PauseAudioDevice(audio, 0);
+        if (audio)
+        {
+            SDL_ClearQueuedAudio(audio);
+            PrefillAudio();
+            SDL_PauseAudioDevice(audio, 0);
+        }
     }
 
 #ifdef GBAW_EMBEDDED
@@ -6652,7 +6986,7 @@ struct App
         SDL_DisplayMode mode;
         if (!SDL_GetWindowDisplayMode(win, &mode)) refresh = mode.refresh_rate;
         int perFrame = 1; // pictures for each GBA frame
-        const bool canLock = realTime && !getenv("GBAW_TEST_CLOCK");
+        const bool canLock = realTime && vsyncWanted && !getenv("GBAW_TEST_CLOCK");
         bool lockToVsync = false;
         PresentClock presentClock;
         int vsyncCount = 0, lastEven = 0;
@@ -6670,6 +7004,12 @@ struct App
         unsigned long long playFrames0 = 0, playFrames1 = 0;
         int pictures = 0, gaps = 0, spaced = 0, uneven = 0;
         double longest = 0;
+        // Where a play frame's time goes, logged every 300 frames: emulation (RunFrame),
+        // Draw (texture upload + copy) and SDL_RenderPresent (vsync). On the Switch this
+        // shows whether judder is the emulator or the presenter.
+        Uint64 perfFrames = 0, perfGameFrames = 0;
+        Uint64 perfRunTicks = 0, perfDrawTicks = 0, perfPresTicks = 0;
+        double perfRunMax = 0, perfDrawMax = 0, perfPresMax = 0, perfLoopMax = 0;
         while (!quit)
         {
             if (testMode) Script();
@@ -6708,6 +7048,7 @@ struct App
             const double dt = (double)(now - last) / freq;
             last = now;
             const unsigned long long framesBefore = gameFrames;
+            const Uint64 tRun0 = SDL_GetPerformanceCounter();
             if (core && screen == PLAY && !paused)
             {
                 int run = 1;
@@ -6724,6 +7065,17 @@ struct App
                         run = 4; // (after a stall: carry on rather than racing to catch up)
                         due = 0;
                     }
+                }
+                if (audio && !FastForward() && realTime)
+                {
+                    // Audio-queue feedback: the device consumes 48 kHz; if the queue is low, run
+                    // an extra GBA frame to produce samples, and if it is high, skip one so the
+                    // device catches up. This makes the game speed follow audio, not video.
+                    const double frameBytes = have.freq / Fps * 4;
+                    const double target = std::max(frameBytes * 4, have.samples * 4.0 * 2);
+                    const double q = SDL_GetQueuedAudioSize(audio);
+                    if (q < target * 0.75) run = std::min(4, run + 1);
+                    else if (q > target * 1.25) run = std::max(0, run - 1);
                 }
                 int speed = FastForward() ? std::max(2, set.Int("ff_speed")) : SceneSpeed();
                 {
@@ -6747,6 +7099,7 @@ struct App
             }
             else
                 due = 0;
+            const Uint64 tRun1 = SDL_GetPerformanceCounter();
 #ifdef GBAW_EMBEDDED
             if (raReady && ra && ra->pump) ra->pump(ra->ud, paused || screen != PLAY);
             if (autoStateTimer.Due(SDL_GetTicks(), core && screen == PLAY && !autoStateBlocked && set.Get("auto_state") == "1", paused)) SaveAutomatic();
@@ -6757,12 +7110,48 @@ struct App
             }
 #endif
             Draw();
+            const Uint64 tDraw1 = SDL_GetPerformanceCounter();
 #ifdef GBAW_EMBEDDED
             SecondFrame();
 #endif
             if (testMode) ScriptShots();
             const Uint64 beforePresent = SDL_GetPerformanceCounter();
             SDL_RenderPresent(ren);
+            const Uint64 tPres1 = SDL_GetPerformanceCounter();
+            if (core && screen == PLAY && !paused)
+            {
+                const double runMs = (double)(tRun1 - tRun0) * 1000.0 / freq;
+                const double drawMs = (double)(tDraw1 - tRun1) * 1000.0 / freq;
+                const double presMs = (double)(tPres1 - tDraw1) * 1000.0 / freq;
+                const double loopMs = (double)(tPres1 - tRun0) * 1000.0 / freq;
+                perfFrames++;
+                perfGameFrames += gameFrames - framesBefore;
+                perfRunTicks += tRun1 - tRun0;
+                perfDrawTicks += tDraw1 - tRun1;
+                perfPresTicks += tPres1 - tDraw1;
+                perfRunMax = std::max(perfRunMax, runMs);
+                perfDrawMax = std::max(perfDrawMax, drawMs);
+                perfPresMax = std::max(perfPresMax, presMs);
+                perfLoopMax = std::max(perfLoopMax, loopMs);
+                if (perfFrames % 300 == 0)
+                {
+                    const double n = (double)perfFrames;
+                    fprintf(stderr, "[gba-perf] %llu pictures, %llu game frames: run %.2f draw %.2f present %.2f loop %.2f ms "
+                            "(max %.1f/%.1f/%.1f/%.1f), lock=%d per=%d\n",
+                            (unsigned long long)perfFrames, (unsigned long long)perfGameFrames,
+                            (double)perfRunTicks / n / freq * 1000.0,
+                            (double)perfDrawTicks / n / freq * 1000.0,
+                            (double)perfPresTicks / n / freq * 1000.0,
+                            ((double)perfRunTicks + perfDrawTicks + perfPresTicks) / n / freq * 1000.0,
+                            perfRunMax, perfDrawMax, perfPresMax, perfLoopMax,
+                            (int)lockToVsync, perFrame);
+                    fflush(stderr);
+                    perfFrames = 0;
+                    perfGameFrames = 0;
+                    perfRunTicks = perfDrawTicks = perfPresTicks = 0;
+                    perfRunMax = perfDrawMax = perfPresMax = perfLoopMax = 0;
+                }
+            }
             const bool wasUnpaced = presentClock.unpaced;
             if (realTime && presentClock.Observe((double)(SDL_GetPerformanceCounter() - beforePresent) / freq))
             {
@@ -6806,7 +7195,7 @@ struct App
                 vsyncCheckStart = SDL_GetPerformanceCounter();
                 vsyncCheckFrames = 0;
             }
-            if (testMode && realTime && core && screen == PLAY && !shotTaken)
+            if (realTime && core && screen == PLAY && !shotTaken && !paused)
             {
                 if (!playStart)
                 {
@@ -6833,15 +7222,29 @@ struct App
             }
             if (realTime && !lockToVsync)
             {
-                // (No vsync, or not at 60 Hz: don't spin faster than needed.)
-                const double spent = (double)(SDL_GetPerformanceCounter() - now) / freq;
+                // (No working vsync, or not at 60 Hz: pace by a precise deadline. sleep_for
+                // alone overshoots on the Switch, so sleep to 1.5 ms before the deadline and
+                // yield for the rest; the audio queue is then fed at even 1/60 s intervals.)
+                const Uint64 after = SDL_GetPerformanceCounter();
+                const double spent = (double)(after - now) / freq;
                 const double wait = presentClock.Wait(spent);
-                if (wait > 0) std::this_thread::sleep_for(std::chrono::duration<double>(wait));
+                if (wait > 0)
+                {
+                    const Uint64 deadline = after + (Uint64)(wait * (double)freq);
+                    for (;;)
+                    {
+                        const Uint64 cur = SDL_GetPerformanceCounter();
+                        if (cur >= deadline) break;
+                        const double left = (double)(deadline - cur) / (double)freq;
+                        if (left > 0.0015) std::this_thread::sleep_for(std::chrono::duration<double>(left - 0.001));
+                        else std::this_thread::yield();
+                    }
+                }
                 else if (spent < 0.002) SDL_Delay(1);
             }
             frame++;
         }
-        if (testMode && realTime && playStart)
+        if (realTime && playStart)
         {
             SDL_RendererInfo info{};
             SDL_GetRendererInfo(ren, &info);
@@ -6852,11 +7255,11 @@ struct App
             char how[64];
             if (lockToVsync) snprintf(how, sizeof how, "a frame every %d vsync%s", perFrame, perFrame > 1 ? "s" : "");
             else snprintf(how, sizeof how, "by the clock");
-            printf("realtime: %s, %dx%d, screen %d Hz, %s: %llu game frames in %.2f s (%.2f a second), "
+            fprintf(stderr, "[gba-realtime] %s, %dx%d, screen %d Hz, %s: %llu game frames in %.2f s (%.2f a second), "
                    "%d pictures, %d gaps over 25 ms, longest %.1f ms, %d of %d frames unevenly spaced (%.1f%%)\n",
                    info.name ? info.name : "?", ww, wh, refresh, how, n, secs, secs > 0 ? n / secs : 0.0, pictures, gaps,
                    longest * 1000, uneven, spaced, spaced ? 100.0 * uneven / spaced : 0.0);
-            fflush(stdout);
+            fflush(stderr);
         }
         if (core) Stop();
         return 0;
@@ -6889,7 +7292,13 @@ bool InitSdl()
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1");
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
 #endif
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0)
+#if defined(__SWITCH2__)
+    // (Switch 2 audio is libnx audren directly; SDL's audio subsystem is not used there.)
+    Uint32 subsystems = SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER;
+#else
+    Uint32 subsystems = SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER;
+#endif
+    if (SDL_Init(subsystems) != 0)
     {
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;

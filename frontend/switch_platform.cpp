@@ -1833,6 +1833,9 @@ bool Start(int& argc, char**& argv)
         const std::string cfgAt = SettingsPath(dir);
         CloudAuto::Start(cfgAt.substr(0, cfgAt.find_last_of('/')), Launcher::HubSavePath(game)); // (the save the game reads: its saves folder)
         const u64 gbaStart = armGetSystemTick();
+        // (The GBA player runs on this thread; core 0 also has SDL's audio thread. The DS path
+        // moves its main thread to core 2 for the same reason. No clock change.)
+        MoveMainThread();
         GbaRa::Play(game.rom, o, SettingsPath(dir));
         PlayTime::Add(cfgAt.substr(0, cfgAt.find_last_of('/')), (long long)(armTicksToNs(armGetSystemTick() - gbaStart) / 1000000000ULL));
         CloudAuto::Saved();
