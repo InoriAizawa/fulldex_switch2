@@ -27,7 +27,14 @@ namespace
 std::unique_ptr<WideGpuBackend> MakeBackend(std::string& info, bool small)
 {
     (void)small;
-#ifdef SSR_DEKO3D
+#if defined(__SWITCH2__) && defined(OGLRENDERER_ENABLED)
+    // Switch 2: creating a drako3d device first makes OunceVK's Vulkan enumeration fail
+    // afterwards (VK_ERROR_INITIALIZATION_FAILED when SDL creates its GL renderer, seen
+    // on White: the deko3D probe succeeded, then no window could be created), so the
+    // widescreen world and the DS-resolution picture use OpenGL (Zink/NVK) there until
+    // that coexistence is solved. drako3d stays linked for the GPU3D test.
+    return WideGpuMakeGL(info);
+#elif defined(SSR_DEKO3D)
     return WideGpuMakeDeko(info, small);
 #elif defined(OGLRENDERER_ENABLED)
     return WideGpuMakeGL(info);

@@ -2615,9 +2615,10 @@ int main(int argc, char** argv)
         if (want && UseGpu3D) want = false; // (the 3D on the graphics chip draws the wide view itself)
         melonDS::GLThreadRenderer::CreateContext = SsrCreateGLContext;
         melonDS::WideGpuGLGetProc = SsrGLGetProc;
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) || defined(__SWITCH2__)
         // In play its drawing goes on a thread of its own (the headless tests keep everything on
-        // their one thread).
+        // their one thread). On Switch 2 the wide-GPU backend is OpenGL, so it needs the worker
+        // thread (and its own EGL context) just as the PC build does; Switch 1 uses deko3D.
         melonDS::WideGpuGLThreaded = !opt.headless;
         melonDS::WideGpuGLRelease = SsrReleaseGLContext;
 #endif
