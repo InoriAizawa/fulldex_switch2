@@ -1141,6 +1141,12 @@ static std::unique_ptr<NDS> MakeConsole(const std::vector<uint8_t>& rom, const s
     {
         JITArgs jit;
         if (getenv("SSR_JIT_NOFASTMEM")) jit.FastMemory = false;
+#ifdef __SWITCH2__
+        // DIAGNOSTIC (Switch 2 JIT crash isolation): literal optimizations embed guest
+        // literal values in compiled blocks; if BW games then run under the JIT, the
+        // fault is in literal invalidation/publishing interaction, not far calls.
+        jit.LiteralOptimizations = false;
+#endif
         args.JIT = jit;
     }
     else args.JIT = std::nullopt;
