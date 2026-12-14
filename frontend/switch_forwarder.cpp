@@ -516,7 +516,11 @@ std::string HomeMenuName(const std::string& name)
 void PatchNacp(NacpStruct& nacp, const std::string& name, u64 tid)
 {
     const std::string shown = HomeMenuName(name);
+#ifdef __SWITCH2__
+    for (NacpLanguageEntry& lang : nacp.lang_data.lang) // libounce: lang is a union member (TitlesDataFormat 0)
+#else
     for (NacpLanguageEntry& lang : nacp.lang)
+#endif
     {
         memset(lang.name, 0, sizeof(lang.name));
         strncpy(lang.name, shown.c_str(), sizeof(lang.name) - 1);

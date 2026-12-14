@@ -7,7 +7,11 @@
 #include <cstring>
 #include <vector>
 
+#ifdef __SWITCH2__
+#include <drako3d.h> // deko3d's Switch 2 successor: same C API (dk* names)
+#else
 #include <deko3d.h>
+#endif
 #include <switch.h>
 
 #include "deko_shaders/probe_vsh.h"
