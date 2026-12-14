@@ -51,6 +51,10 @@ cd "$HERE"
 GAME="${1:-}"
 ROM="${2:-}"
 IMAGE=devkitpro/devkita64
+# SSR_SWITCH2=1: Nintendo Switch 2 (libounce devkit: Switch2.cmake, drako3d/uam2,
+# -lkaihen JIT provider) instead of Switch 1. Exported so the per-game build
+# scripts below inherit it.
+export SSR_SWITCH2="${SSR_SWITCH2:-0}"
 # The decompilation versions the function names come from (only their symbol files are fetched).
 BW2_DECOMP=https://github.com/fuddlesworth/pokebw2.git
 BW2_COMMIT=753b3fd97683fc619bb98b52e7276afac3d5e32f
@@ -83,7 +87,16 @@ done
 # The toolchain: devkitPro installed here, or else its Docker image.
 DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
 DOCKER=""
-if [ -f "$DEVKITPRO/cmake/Switch.cmake" ] && [ -f "$DEVKITPRO/portlibs/switch/lib/libSDL2.a" ]; then
+if [ "$SSR_SWITCH2" = 1 ]; then
+    # Switch 2 needs libounce installed in the devkitPro tree (ouncebrew/ounce-devkit);
+    # devkitPro's Docker image has no Switch 2 support, so there is no fallback here.
+    if [ -f "$DEVKITPRO/libounce/cmake/Switch2.cmake" ] && [ -f "$DEVKITPRO/portlibs/switch2/bin/aarch64-none-elf-pkg-config" ] && [ -f "$DEVKITPRO/portlibs/switch/lib/libSDL2.a" ]; then
+        export DEVKITPRO
+        export PATH="$DEVKITPRO/tools/bin:$PATH"
+    else
+        fail "the Switch 2 devkit (libounce) is not in $DEVKITPRO. Install ouncebrew/ounce-devkit into devkitPro first"
+    fi
+elif [ -f "$DEVKITPRO/cmake/Switch.cmake" ] && [ -f "$DEVKITPRO/portlibs/switch/lib/libSDL2.a" ]; then
     export DEVKITPRO
     export PATH="$DEVKITPRO/tools/bin:$PATH"
 elif command -v docker >/dev/null 2>&1; then
@@ -159,9 +172,16 @@ all)
     cp tools/regions/*.txt "$ROMFS/funcs/"
     python3 tools/regions/package_profiles.py --funcs "$ROMFS/funcs" --portable "$HERE/build-gen-tables/rc_portable.cpp"
     # The HOME Menu entries' program (HOME MENU ICONS in the list's settings: frontend/switch_forwarder.cpp).
-    say "The HOME Menu icons' loader (tools/switch/forwarder)"
-    build bash tools/switch/build_forwarder.sh "$HERE/$BUILD/forwarder-build" "$ROMFS/forwarder"
-    [ -s "$ROMFS/forwarder/main" ] && [ -s "$ROMFS/forwarder/main.npdm" ] || fail "the HOME Menu icons' loader was not made"
+    if [ "$SSR_SWITCH2" = 1 ]; then
+        # The forwarder is a Switch 1 program (elf2nso + npdm); kaiHEN has no equivalent
+        # yet, and the settings action reports the missing loader instead of crashing.
+        say "Switch 2: HOME Menu forwarder skipped"
+        rm -rf "$ROMFS/forwarder"
+    else
+        say "The HOME Menu icons' loader (tools/switch/forwarder)"
+        build bash tools/switch/build_forwarder.sh "$HERE/$BUILD/forwarder-build" "$ROMFS/forwarder"
+        [ -s "$ROMFS/forwarder/main" ] && [ -s "$ROMFS/forwarder/main.npdm" ] || fail "the HOME Menu icons' loader was not made"
+    fi
     # The list's box art built in (SSR_PC_ART: a folder of your own, IREO.jpg ..., as for the PC
     # download), copied beside the build so that the build (in Docker too) can see it.
     ART=""

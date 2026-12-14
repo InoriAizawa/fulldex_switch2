@@ -72,6 +72,17 @@ else()
     set(SSR_SWITCH OFF)
 endif()
 
+# Nintendo Switch 2 (libounce) instead of Switch 1: the Switch2.cmake toolchain sets
+# NINTENDO_SWITCH2 (and defines __SWITCH2__), and the build scripts pass -DSSR_SWITCH2=1.
+# Differences from the Switch 1 build: the low-level GPU library is drako3d (uam2 shaders),
+# EGL libraries come from the Switch 2 portlibs (OunceVK) first, the app links -lkaihen for
+# the JIT provider, and the default NRO icon is libounce's. Everything else (SDL2 from the
+# Switch portlibs, zlib, libcurl, elf2nro packing) is shared.
+option(SSR_SWITCH2 "Build for Nintendo Switch 2 (libounce) instead of Switch 1" OFF)
+if(NINTENDO_SWITCH2)
+    set(SSR_SWITCH2 ON)
+endif()
+
 option(SSR_MACOS_SOURCE_DEPS "Build SDL2 and libpng for the selected macOS target" ${APPLE})
 if(SSR_SWITCH)
     # SDL2 from devkitPro's portlibs (the switch-sdl2 package), linked statically with what it
@@ -187,6 +198,12 @@ elseif(SSR_SWITCH)
     # executable below. Like the Android app it holds the player's own game, so it is built
     # on the player's PC and never shared. No libpng: screenshots are a desktop test aid.
     add_executable(ssrecomp ${SSRECOMP_SOURCES} frontend/switch_platform.cpp frontend/theme_pack.cpp)
+    if(SSR_SWITCH2)
+        # The JIT provider: libounce's Jit API calls kaihen-jit.o through weak hooks, and
+        # kaihenJitPublishRanges lives there. libkaihen.a is a linker script naming that
+        # object, so plain -lkaihen (before -lnx below) is enough.
+        target_link_libraries(ssrecomp PRIVATE kaihen)
+    endif()
     # main.cpp includes <SDL2/SDL.h>, so the folder above SDL2's own is needed too.
     pkg_get_variable(SDL2_INCLUDEDIR sdl2 includedir)
     target_include_directories(ssrecomp PRIVATE melonDS/src frontend runtime "${SSR_GENERATED_DIR}" "${SDL2_INCLUDEDIR}" ${SDL2_STATIC_INCLUDE_DIRS})
@@ -201,7 +218,11 @@ elseif(SSR_SWITCH)
         # EGL and Mesa (SDL's OpenGL ES drawing uses them too; named here in case its
         # pkg-config file does not pass them on).
         foreach(lib EGL glapi drm_nouveau)
-            find_library(SSR_SWITCH_${lib} ${lib} HINTS "${DEVKITPRO}/portlibs/switch/lib")
+            if(SSR_SWITCH2)
+                find_library(SSR_SWITCH_${lib} ${lib} HINTS "${DEVKITPRO}/portlibs/switch2/lib" "${DEVKITPRO}/portlibs/switch/lib")
+            else()
+                find_library(SSR_SWITCH_${lib} ${lib} HINTS "${DEVKITPRO}/portlibs/switch/lib")
+            endif()
             if(SSR_SWITCH_${lib})
                 target_link_libraries(ssrecomp PRIVATE "${SSR_SWITCH_${lib}}")
             endif()
@@ -213,8 +234,15 @@ elseif(SSR_SWITCH)
     # which compiles its shaders, written in GLSL, at build time; they are then built into the
     # program as arrays): the widescreen world on the graphics chip (melonDS/src/GPU3D_WideGpu.h)
     # and a test of deko3D (frontend/dekoprobe.cpp).
-    find_library(SSR_DEKO3D_LIB deko3d HINTS "${DEVKITPRO}/libnx/lib")
-    find_program(SSR_UAM uam HINTS "${DEVKITPRO}/tools/bin" NO_CMAKE_FIND_ROOT_PATH)
+    if(SSR_SWITCH2)
+        # drako3d is deko3d's Switch 2 successor: same C API (dk*), library in libounce's
+        # lib folder, shaders compiled by uam2 (same command line and DKSH output).
+        find_library(SSR_DEKO3D_LIB drako3d HINTS "${DEVKITPRO}/libounce/lib")
+        find_program(SSR_UAM uam2 HINTS "${DEVKITPRO}/tools/bin" NO_CMAKE_FIND_ROOT_PATH)
+    else()
+        find_library(SSR_DEKO3D_LIB deko3d HINTS "${DEVKITPRO}/libnx/lib")
+        find_program(SSR_UAM uam HINTS "${DEVKITPRO}/tools/bin" NO_CMAKE_FIND_ROOT_PATH)
+    endif()
     if(SSR_DEKO3D_LIB AND SSR_UAM)
         set(SSR_DEKO_OUT "${CMAKE_CURRENT_BINARY_DIR}/deko_shaders")
         file(MAKE_DIRECTORY "${SSR_DEKO_OUT}")
@@ -309,13 +337,18 @@ elseif(SSR_SWITCH)
         find_package(ZLIB REQUIRED)
         target_link_libraries(ssrecomp PRIVATE ZLIB::ZLIB)
     endif()
+    if(SSR_SWITCH2)
+        set(SSR_DEFAULT_ICON "${DEVKITPRO}/libounce/default_icon.jpg")
+    else()
+        set(SSR_DEFAULT_ICON "${DEVKITPRO}/libnx/default_icon.jpg")
+    endif()
     add_custom_target(ssrecomp_nro ALL
         COMMAND "${CMAKE_COMMAND}"
             "-DNACPTOOL=${SSR_NACPTOOL}" "-DELF2NRO=${SSR_ELF2NRO}"
             "-DELF=$<TARGET_FILE:ssrecomp>" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/ssrecomp.nro"
             "-DNACP=${CMAKE_CURRENT_BINARY_DIR}/ssrecomp.nacp"
             "-DTITLE=${SSR_NRO_TITLE}" "-DVERSION=${SSR_NRO_VERSION}"
-            "-DICON=${CMAKE_CURRENT_BINARY_DIR}/icon.jpg" "-DDEFAULT_ICON=${DEVKITPRO}/libnx/default_icon.jpg"
+            "-DICON=${CMAKE_CURRENT_BINARY_DIR}/icon.jpg" "-DDEFAULT_ICON=${SSR_DEFAULT_ICON}"
             "-DROMFS=${SSR_SWITCH_ROMFS}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/switch/make_nro.cmake"
         DEPENDS ssrecomp
