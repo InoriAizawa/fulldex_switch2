@@ -266,7 +266,8 @@ Tell us how yours runs, with its `game.log`.
 **All seven games in one program** (`pokemon-ds-wide-all-switch.zip`):
 
 1. Unzip it to the root of the SD card. It makes `/switch/pokemon-ds-wide/`
-   with an empty `roms` folder inside.
+   with an empty `roms` folder inside, and includes the FullDex 3DS player at
+   `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`.
 2. Copy your ROMs into `/switch/pokemon-ds-wide/roms/` (any names).
 3. Hold R while starting any game, pick **Pokémon Fulldex**, then the
    game (started from the album there is not enough memory).
@@ -370,12 +371,12 @@ guide above.
 - The Switch 2 build includes the 3DS Beta tab. **Pokémon Y** can be prepared
   on the console: choose the Pokémon Y entry and your own decrypted `.3ds`
   dump. FullDex recompiles it in-process and stores the result under
-  `/switch/pokemon-ds-wide/3ds-prepared/`. Playback uses the separate
-  `fulldex-3ds-player.nro` runtime at
-  `/switch/fulldex-3ds-player/fulldex-3ds-player.nro` (built from the Toronja
-  Loader / 3dsrecomp runtime). Keep the original `.3ds` on the SD card (its
-  RomFS is read from it) and back up 3DS saves before testing. Other 3DS games
-  can still be set up with the PC builder route below.
+  `/switch/pokemon-ds-wide/3ds-prepared/`. Playback uses the included FullDex
+  3DS player at `/switch/fulldex-3ds-player/fulldex-3ds-player.nro` (unzipped
+  with the download; built from Toronja Loader v0.2.1 plus FullDex's changes).
+  Keep the original `.3ds` on the SD card (its RomFS is read from it) and back
+  up 3DS saves before testing. Other 3DS games can still be set up with the PC
+  builder route below.
 
 </details>
 
@@ -497,10 +498,10 @@ The game's code is built once from your dump for the best speed; until then it c
 - **Switch 2 (on-device, experimental):** FullDex can prepare **Pokémon Y** directly on
   the console. Put your decrypted `.3ds` dump on the SD card, open Pokémon Y in the
   **3DS Beta** tab, and choose the dump. Preparation runs on the console and writes the
-  prepared files under `/switch/pokemon-ds-wide/3ds-prepared/`. Playback needs the
-  separate `fulldex-3ds-player.nro` at `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`
-  and keeps the original `.3ds` for RomFS. No game files are included in FullDex or the
-  download. Other 3DS games on Switch 2 can use the PC route below.
+  prepared files under `/switch/pokemon-ds-wide/3ds-prepared/`. Playback uses the included
+  FullDex 3DS player at `/switch/fulldex-3ds-player/fulldex-3ds-player.nro` (unzipped with
+  the download) and keeps the original `.3ds` for RomFS. No game files are included in
+  FullDex or the download. Other 3DS games on Switch 2 can use the PC route below.
 - **Switch 1 (via PC):** use FullDex 1.7 or newer on a Windows PC. Put your own `.3ds` dump in its
   ROMs folder, open the game's **Game Options**, and choose **Put On My Switch**.
   Insert the Switch's SD card and select it, or choose **Save To A Folder Instead**.

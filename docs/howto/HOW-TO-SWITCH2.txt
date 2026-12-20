@@ -3,7 +3,8 @@ POKEMON FULLDEX ON THE NINTENDO SWITCH 2: HOW TO SET IT UP
 What you need: a Switch 2 with homebrew support, and your own ROMs.
 
 1. Unzip pokemon-ds-wide-all-switch2.zip to the root of the SD card.
-   It makes /switch/pokemon-ds-wide/ with an empty roms folder inside.
+   It makes /switch/pokemon-ds-wide/ with an empty roms folder inside, and
+   places the FullDex 3DS player at /switch/fulldex-3ds-player/fulldex-3ds-player.nro.
 2. Copy your ROMs (DS and GBA, any names) into /switch/pokemon-ds-wide/roms/.
 3. Start FullDex in full application mode from the Homebrew Menu.
 
@@ -32,7 +33,7 @@ Difference from the Switch 1 version:
   FullDex can prepare Pokemon Y on the console from your own decrypted .3ds
   dump: open the 3DS Beta entry for Pokemon Y and choose the dump. Preparation
   runs in FullDex and writes the result under /switch/pokemon-ds-wide/3ds-prepared/.
-  Playback uses the separate FullDex 3DS player NRO at
+  Playback uses the included FullDex 3DS player at
   /switch/fulldex-3ds-player/fulldex-3ds-player.nro, built from the Toronja
   Loader / 3dsrecomp runtime. The original .3ds dump must remain on the SD card.
   Back up 3DS saves before testing. Other 3DS games on Switch use the existing

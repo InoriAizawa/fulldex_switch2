@@ -221,9 +221,13 @@ all)
     build SSR_SWITCH_JIT=1 SSR_SWITCH_GEN="$HERE/build-gen-tables" SSR_SWITCH_BUILD="$BUILD" \
         SSR_SWITCH_ROMFS="$ROMFS" SSR_ALL_GAMES=ON SSR_PC_ART="$ART" SSR_NRO_TITLE="$title" bash tools/switch/build.sh
     if [ "$SSR_SWITCH2" = 1 ]; then
+        say "Building the FullDex 3DS player (Switch 2)"
+        bash tools/switch/build_player.sh switch2
         python3 tools/switch/package_switch2.py
         exit 0
     fi
+    say "Building the FullDex 3DS player (Switch 1)"
+    bash tools/switch/build_player.sh switch
     python3 tools/switch/package_switch1.py
     exit 0
     ;;

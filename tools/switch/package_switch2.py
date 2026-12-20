@@ -12,7 +12,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
 build = root / 'build-switch2-all'
-out = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else root / 'dist-switch2'
+out = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else Path(os.environ['FULLDEX_DIST']).resolve() if os.environ.get('FULLDEX_DIST') else root / 'dist-switch2'
 title = 'Pokemon Fulldex'
 version = re.search(r'^#define FULLDEX_VERSION "([^"]+)"', (root / 'frontend/version.h').read_text(), re.M)[1]
 name = f'{title} v{version}'
@@ -28,7 +28,9 @@ subprocess.run([sys.executable, root / 'tools/regions/audit_coverage.py',
 nro = (build / 'ssrecomp.nro').read_bytes()
 nso = (build / (name + '.nso')).read_bytes()
 icon = (build / 'icon.jpg').read_bytes()
+player = (root / 'build-3ds-player/out/switch2/fulldex-3ds-player.nro').read_bytes()
 check(nro[16:20] == b'NRO0' and nso[:4] == b'NSO0', 'Invalid executable')
+check(len(player) > (1 << 20) and player[16:20] == b'NRO0', 'Invalid FullDex 3DS player NRO')
 assets = struct.unpack_from('<I', nro, 24)[0]
 check(nro[assets:assets+4] == b'ASET', 'Missing asset header')
 io, il, no, nl, ro, rl = struct.unpack_from('<6Q', nro, assets+8)
@@ -67,6 +69,7 @@ for binary in (data, nro[:assets]):
 out.mkdir(exist_ok=True)
 shutil.copyfile(build / (name + '.nso'), out / (name + '.nso'))
 shutil.copyfile(build / 'ssrecomp.nro', out / (name + '.nro'))
+(out / 'fulldex-3ds-player.nro').write_bytes(player)
 drako_license = None
 if os.environ.get('SSR_DRAKO3D_LICENSE'):
     candidate = Path(os.environ['SSR_DRAKO3D_LICENSE']).expanduser()
@@ -81,9 +84,11 @@ if drako_license is None and (root.parent / 'drako3d' / 'LICENSE').is_file():
 check(drako_license is not None,
       'drako3d LICENSE not found; set SSR_DRAKO3D_LICENSE or clone drako3d beside FullDex')
 folder = 'switch/pokemon-ds-wide/'
+player_folder = 'switch/fulldex-3ds-player/'
 archive = out / 'pokemon-ds-wide-all-switch2.zip'
 with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr(folder + name + '.nro', nro)
+    z.writestr(player_folder + 'fulldex-3ds-player.nro', player)
     z.mkdir(folder + 'roms/')
     for source, target in [('LICENSE', 'LICENSE.txt'), ('LICENSE-Noto.txt', 'LICENSE-Noto.txt'),
                            ('NOTICE', 'NOTICE.txt'),
@@ -103,6 +108,6 @@ with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
 with zipfile.ZipFile(archive) as z:
     check(z.testzip() is None, 'Archive CRC failure')
 with (out / 'SHA256SUMS').open('w') as f:
-    for path in (out / (name + '.nro'), out / (name + '.nso'), archive):
+    for path in (out / (name + '.nro'), out / (name + '.nso'), out / 'fulldex-3ds-player.nro', archive):
         print(hashlib.sha256(path.read_bytes()).hexdigest(), '  ' + path.name, file=f)
 print(f'Verified {name}: {len(tables)} tables, {len(shaders)} shaders. {archive}')

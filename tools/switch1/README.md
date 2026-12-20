@@ -28,10 +28,17 @@ into `build/patches/`.
 - Output directory: `dist-switch1/`
   - `pokemon-ds-wide-all-switch.zip` — release archive for `/switch/pokemon-ds-wide/`
   - `Pokemon Fulldex v<version>.nro` — the same NRO, for local testing
+  - `fulldex-3ds-player.nro` — the FullDex 3DS playback player NRO
   - `SHA256SUMS`
+- The build also runs `tools/switch/build_player.sh switch`, which fetches pinned Toronja
+  Loader v0.2.1, applies `third_party/fulldex-3ds-player/fulldex-player.patch`, and builds
+  the universal player NRO (with an automatic switch-glad build if devkitPro portlibs do
+  not provide it). The player is also packaged at `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`.
 - The version comes from `frontend/version.h`; no ROMs or saves are packaged.
 - Optional environment variables: `SSR_POKEMON_HUB=OFF`, `SSR_GBA_DIR` (default `gba`),
-  `GBAW_WORK`, `SSR_JOBS`, `SSR_SWITCH_ICON_ALL` or `SSR_SWITCH_ICON` (256×256 JPEG).
+  `GBAW_WORK`, `SSR_JOBS`, `SSR_SWITCH_ICON_ALL` or `SSR_SWITCH_ICON` (256×256 JPEG),
+  `FULLDEX_3DS_PLAYER_SRC`/`WORK`, `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR` for optional
+  `switch-ffmpeg` AAC decoding.
 - `tools/switch/build.sh` and `tools/switch/build_game.sh` also build the older
   single-game Switch targets from your own ROM; their output contains game code and
   must stay local.

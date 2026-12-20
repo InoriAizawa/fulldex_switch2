@@ -22,6 +22,7 @@ guide see [`README.md`](../README.md); the rules every change follows are at the
 | `tools/switch/` | Shared Switch build helpers and release packaging |
 | `tools/switch1/`, `tools/switch2/` | Switch 1 and Switch 2 all-games build entry points |
 | `third_party/fulldex-3ds/` | FullDex 3DS translator adapter (EUPL-1.2, from Toronja Loader v0.2.1) |
+| `third_party/fulldex-3ds-player/` | Patch for the FullDex 3DS playback player built from Toronja Loader v0.2.1 |
 | `tools/soulsilver/`, `tools/bw1/`, `tools/bw2/`, `tools/platinum/`, `tools/regions/` | Per-game tables and addresses |
 | `tools/localisation/` | Translation and font generators |
 | `tools/updater/` | Release checksums and binary build IDs |
@@ -263,12 +264,20 @@ EGL/Mesa portlibs). It uses the toolchain at `$DEVKITPRO/cmake/Switch.cmake` (no
 
 - Build directory: `build-switch-all/`
 - Outputs: `dist-switch1/pokemon-ds-wide-all-switch.zip` (the release download for
-  `/switch/pokemon-ds-wide/`), `dist-switch1/Pokemon Fulldex v<version>.nro`, and
-  `SHA256SUMS`.
+  `/switch/pokemon-ds-wide/`), `dist-switch1/Pokemon Fulldex v<version>.nro`,
+  `dist-switch1/fulldex-3ds-player.nro`, and `SHA256SUMS`.
+- The build also builds the FullDex 3DS player NRO (`tools/switch/build_player.sh switch`)
+  from pinned Toronja Loader v0.2.1 plus `third_party/fulldex-3ds-player/fulldex-player.patch`.
+  The first build fetches Toronja Loader and, when devkitPro's portlibs do not provide it,
+  `devkitPro/switch-glad` into `build-3ds-player/`; the player is placed at
+  `build-3ds-player/out/switch/fulldex-3ds-player.nro` and packaged under
+  `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`.
 - No game ROM is read: the game tables contain addresses only and no game or artwork files
   are packaged. The Switch 1 HOME Menu forwarder is built into the NRO's romfs.
 - Optional environment: `SSR_POKEMON_HUB` (default `ON`), `SSR_GBA_DIR` (default `gba`),
-  `GBAW_WORK`, `SSR_JOBS` (default `5`), `SSR_SWITCH_ICON_ALL`/`SSR_SWITCH_ICON`.
+  `GBAW_WORK`, `SSR_JOBS` (default `5`), `SSR_SWITCH_ICON_ALL`/`SSR_SWITCH_ICON`,
+  `FULLDEX_3DS_PLAYER_SRC`/`WORK`; `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR` for optional
+  `switch-ffmpeg` AAC decoding.
 - The version comes from `frontend/version.h`.
 
 For single-game development, `tools/switch/build.sh "<your SoulSilver US.nds>"` and
@@ -311,19 +320,26 @@ Switch 1 and Switch 2 objects.
 - Build directory: `build-switch2-all/`
 - Outputs: `dist-switch2/pokemon-ds-wide-all-switch2.zip` (the Switch 2 release download),
   `dist-switch2/Pokemon Fulldex v<version>.nro`,
-  `dist-switch2/Pokemon Fulldex v<version>.nso`, and `SHA256SUMS`.
+  `dist-switch2/Pokemon Fulldex v<version>.nso`,
+  `dist-switch2/fulldex-3ds-player.nro`, and `SHA256SUMS`.
+- The build also builds the FullDex 3DS player NRO (`tools/switch/build_player.sh switch2`)
+  from pinned Toronja Loader v0.2.1 plus `third_party/fulldex-3ds-player/fulldex-player.patch`.
+  It uses `SSR_UAM` (the `uam2` compiler) and auto-builds `devkitPro/switch-glad` into
+  `build-3ds-player/deps` when devkitPro's portlibs do not provide it. The player is placed
+  at `build-3ds-player/out/switch2/fulldex-3ds-player.nro` and packaged under
+  `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`.
 - Enabled by default for this all-games build: `SSR_POKEMON_HUB=ON`, the built-in GBA
   player, and `SSR_3DS_TRANSLATOR=ON`. The translator is used by FullDex's on-device 3DS
   preparation for Pokemon Y (`frontend/three_ds_*` and `third_party/fulldex-3ds/`).
   Prepared data goes under `<FullDex folder>/3ds-prepared/`, and playback is handed to the
-  separate playback-only NRO at
-  `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`, built from the Toronja Loader v0.2.1
-  based runtime (not built by this repository; the system has no HOME Menu forwarder on
-  Switch 2).
+  player at `/switch/fulldex-3ds-player/fulldex-3ds-player.nro` (built above). The system
+  has no HOME Menu forwarder on Switch 2.
 - Packaging needs drako3d's `LICENSE`: set `SSR_DRAKO3D_LICENSE`, or have it at
   `$SSR_DRAKO_INCLUDE/../LICENSE` or `../drako3d/LICENSE` beside the repository.
 - Optional environment: `SSR_JOBS` (default `5`), `SSR_POKEMON_HUB=OFF`,
-  `SSR_GBA_DIR` (default `gba`), `GBAW_WORK`, `SSR_3DS_TRANSLATOR=OFF`. Notes:
+  `SSR_GBA_DIR` (default `gba`), `GBAW_WORK`, `SSR_3DS_TRANSLATOR=OFF`,
+  `FULLDEX_3DS_PLAYER_SRC`/`WORK`, `THREEDS_NX_UAM2` (defaults to `SSR_UAM`),
+  `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR` for optional `switch-ffmpeg` AAC decoding. Notes:
   [`tools/switch2/README.md`](../tools/switch2/README.md).
 
 ## Tests
@@ -389,8 +405,10 @@ release APK's `lib/arm64-v8a/libmain.so` or supply your own: never commit them.
   Windows, `tools/pc/usum-addon` is an `SDL2.dll` in front of that program's own for Ultra Sun
   and Ultra Moon's one-screen layout (its `README.txt` has how it works and how it is built).
   On Switch 2 the all-games build also includes the in-process translator (`third_party/fulldex-3ds`,
-  EUPL-1.2, from Toronja Loader v0.2.1) for on-device Pokemon Y preparation; playback uses the
-  separate `fulldex-3ds-player.nro` runtime, and the original `.3ds` dump remains required for RomFS.
+  EUPL-1.2, from Toronja Loader v0.2.1) for on-device Pokemon Y preparation; playback uses
+  `fulldex-3ds-player.nro`, built for both Switch targets from the pinned Toronja Loader
+  source plus `third_party/fulldex-3ds-player/fulldex-player.patch`, and the original `.3ds`
+  dump remains required for RomFS.
 - `frontend/steamgrid_*.h` and `frontend/square_art.h` implement the optional SteamGridDB
   artwork browser (user-supplied key stored beside FullDex, HTTPS requests without redirect
   forwarding, cached local art, and the non-square Fit/Crop prompt). No credentials or
