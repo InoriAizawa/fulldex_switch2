@@ -52,6 +52,13 @@ u8* Compiler::RewriteMemAccess(u8* pc)
         for (int i = 0; i < patch.PatchSize / 4 - 1; i++)
             HINT(HINT_NOP);
         FlushIcacheSection((u8*)pc + patch.PatchOffset, (u8*)GetRXPtr());
+#ifdef __SWITCH2__
+        // The patch was written to the RW staging buffer; publish it before the
+        // fault handler resumes execution at the patched RX address. (Fastmem is
+        // off on Switch 2, so this is dormant there today, but correct if it is
+        // ever re-enabled.)
+        PublishJitRange((size_t)(pcOffset + patch.PatchOffset), (size_t)patch.PatchSize);
+#endif
 
         SetCodePtrUnsafe(curCodeOffset);
 

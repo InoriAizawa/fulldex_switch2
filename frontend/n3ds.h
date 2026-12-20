@@ -5,6 +5,8 @@
 //   Switch: the folders the FullDex Builder makes (omega-nx, pokemon-alpha-sapphire) in /switch, each
 //     with a .nro, the player's game.3ds and titles/<title id>. The game is started as FullDex ends,
 //     told where FullDex is (FULLDEX_RETURN), and starts FullDex again when it quits from its menu.
+//   Switch 2: also prepares Pokemon Y on the console (three_ds_prepare.cpp, third_party/fulldex-3ds)
+//     into <FullDex folder>/3ds-prepared/ and hands playback to the separate fulldex-3ds-player.nro.
 //   Windows: the program is in the download's 3ds\program folder. A dump (.3ds) found with the ROMs
 //     gets a folder of its own, 3ds\<title id>, a copy of the program, where the game's code is built
 //     once from the dump ("Pokemon ORAS.exe" --prepare, 5 to 15 minutes) and the game then plays.
@@ -42,6 +44,7 @@
 #include <climits>
 #endif
 #include "launcher.h"
+#include "three_ds_icon.h"
 #include "runtime_kit.h"
 #include "runtime_diagnostics.h"
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__))
@@ -74,6 +77,35 @@ inline std::string IdOf(const Launcher::Game& g)
 
 inline bool IsDir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
 inline bool IsFile(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode); }
+// A standalone 3ds-nx/Toronja game keeps its data under sdmc:/3ds-nx/games/<short name>.
+// Return that short name when its info.json identifies the title; no .3ds file is needed.
+inline std::string StandaloneDataFolder(const std::string& titleId)
+{
+    const std::string root = "sdmc:/3ds-nx/games";
+    DIR* d = opendir(root.c_str());
+    if (!d) return "";
+    std::string found;
+    while (dirent* e = readdir(d))
+    {
+        if (e->d_name[0] == '.') continue;
+        const std::string folder = root + "/" + e->d_name;
+        if (!IsDir(folder)) continue;
+        FILE* f = fopen((folder + "/info.json").c_str(), "rb");
+        if (f)
+        {
+            char text[1024] = {};
+            const size_t n = fread(text, 1, sizeof(text) - 1, f);
+            fclose(f);
+            if (n && std::string(text, n).find(titleId) != std::string::npos)
+            {
+                found = e->d_name;
+                break;
+            }
+        }
+    }
+    closedir(d);
+    return found;
+}
 inline bool EndsWith(const std::string& s, const char* e)
 {
     const size_t n = strlen(e);
@@ -227,6 +259,25 @@ inline Launcher::Game Make(const Title& t, const std::string& rom, const std::st
     g.folder = folder;
     g.name = t.name;
     g.known = true;
+    std::vector<unsigned char> icon;
+    std::string cartridge = rom;
+    if (EndsWith(rom, "/prepared.txt")) {
+        if (FILE* f = fopen(rom.c_str(), "rb")) {
+            char line[4096];
+            while (fgets(line, sizeof line, f))
+                if (!strncmp(line, "rom=", 4)) {
+                    cartridge = line + 4;
+                    while (!cartridge.empty() && (cartridge.back() == '\n' || cartridge.back() == '\r')) cartridge.pop_back();
+                    break;
+                }
+            fclose(f);
+        }
+    }
+    if (ThreeDsIcon::FromFile(folder + "/exefs/icon.bin", icon) ||
+        ThreeDsIcon::FromFile(folder + "/icon.bin", icon) ||
+        ((EndsWith(cartridge, ".3ds") || EndsWith(cartridge, ".cci")) &&
+         DumpTitle(cartridge) == t.id && ThreeDsIcon::FromCartridge(cartridge, icon)))
+        g.hasIcon = ThreeDsIcon::Decode(icon, g.icon);
     return g;
 }
 
@@ -252,6 +303,32 @@ inline std::string ProgramName(const std::string& code)
 {
     return code == "EKJA" ? "Pokemon X" : code == "EK2A" ? "Pokemon Y" : code == "ECLA" ? "Pokemon Alpha Sapphire" : code == "A2AA" ? "Pokemon Ultra Sun" : code == "A2BA" ? "Pokemon Ultra Moon" : "Pokemon Omega Ruby";
 }
+
+#if defined(__SWITCH2__) && defined(SSR_3DS_PREPARE_EXPERIMENTAL)
+inline const char* PreparedPlayer() { return "sdmc:/switch/fulldex-3ds-player/fulldex-3ds-player.nro"; }
+inline bool IsPreparedManifest(const Launcher::Game& g)
+{
+    return g.platform == Launcher::N3DS && EndsWith(g.rom, "/prepared.txt");
+}
+inline void AddPreparedSwitch2(const std::string& home, std::vector<Launcher::Game>& games)
+{
+    const std::string root = home + "/3ds-prepared";
+    DIR* d = opendir(root.c_str());
+    if (!d) return;
+    while (dirent* e = readdir(d)) {
+        const std::string name = e->d_name;
+        if (name.rfind("pokemon-y-", 0) != 0) continue;
+        const std::string folder = root + "/" + name;
+        const std::string manifest = folder + "/prepared.txt";
+        if (!IsDir(folder) || !IsFile(manifest) || !IsFile(folder + "/code.nxm") ||
+            !IsFile(folder + "/code.bin") || !IsFile(folder + "/exheader.bin")) continue;
+        Launcher::Game g = Make(kTitles[1], manifest, folder);
+        g.where = "PREPARED ON SWITCH";
+        games.push_back(g);
+    }
+    closedir(d);
+}
+#endif
 inline std::string GameSave(const Launcher::Game& g) { return g.folder + "/data/user/savedata/" + IdOf(g) + "/main"; }
 inline bool ReadSave(const std::string& p, std::vector<unsigned char>& d)
 {
@@ -471,28 +548,36 @@ inline void AddSwitch(std::vector<Launcher::Game>& games, const std::string& roo
     for (const Title& t : kTitles)
     {
         const std::string builderFolder = SwitchFolder(t.code);
+        const std::string dataFolder = StandaloneDataFolder(t.id);
         std::string best, bestNro;
         long long bestTime = -1;
         bool bestIsBuilders = false;
         for (const std::string& name : names)
         {
             const std::string folder = root + "/" + name;
-            if (!IsFile(folder + "/game.3ds") || !IsDir(folder + "/titles/" + t.id)) continue;
+            const bool legacy = IsFile(folder + "/game.3ds") && IsDir(folder + "/titles/" + t.id);
             std::string nro;
             long long when = -1;
-            if (DIR* f = opendir(folder.c_str()))
+            if (legacy || (name == builderFolder && !dataFolder.empty()) || (name == "3ds-nx" && !dataFolder.empty()))
             {
-                while (dirent* e = readdir(f))
+                if (DIR* f = opendir(folder.c_str()))
                 {
-                    if (e->d_name[0] == '.' || !EndsWith(e->d_name, ".nro")) continue;
-                    struct stat st;
-                    if (stat((folder + "/" + e->d_name).c_str(), &st) != 0) continue;
-                    if ((long long)st.st_mtime > when) { when = (long long)st.st_mtime; nro = e->d_name; }
+                    while (dirent* e = readdir(f))
+                    {
+                        if (e->d_name[0] == '.' || !EndsWith(e->d_name, ".nro")) continue;
+                        // In switch/3ds-nx, only accept the NRO belonging to the standalone data folder.
+                        if (!legacy && name == "3ds-nx" && std::string(e->d_name).find(dataFolder) == std::string::npos) continue;
+                        struct stat st;
+                        if (stat((folder + "/" + e->d_name).c_str(), &st) != 0) continue;
+                        if ((long long)st.st_mtime > when) { when = (long long)st.st_mtime; nro = e->d_name; }
+                    }
+                    closedir(f);
                 }
-                closedir(f);
             }
             if (nro.empty()) continue;
-            fprintf(stderr, "[3ds] %s in %s (%s)\n", t.name, folder.c_str(), nro.c_str());
+            const bool standalone = !legacy;
+            fprintf(stderr, "[3ds] %s in %s (%s%s)\n", t.name, folder.c_str(), nro.c_str(),
+                    standalone ? ", standalone 3ds-nx data" : "");
             const bool builders = name == builderFolder;
             if (bestIsBuilders && !builders) continue;
             if (builders || when > bestTime) { best = folder; bestNro = nro; bestTime = when; bestIsBuilders = builders; }

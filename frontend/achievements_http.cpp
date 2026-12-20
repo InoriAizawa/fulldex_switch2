@@ -12,6 +12,12 @@
 #if defined(_WIN32)
 #include <windows.h>
 #include <winhttp.h>
+#ifndef WINHTTP_OPTION_REDIRECT_POLICY
+#define WINHTTP_OPTION_REDIRECT_POLICY 77
+#endif
+#ifndef WINHTTP_OPTION_REDIRECT_POLICY_NEVER
+#define WINHTTP_OPTION_REDIRECT_POLICY_NEVER 0
+#endif
 #elif defined(__linux__) && !defined(__ANDROID__)
 #include <dlfcn.h>
 #include <mutex>
@@ -79,6 +85,20 @@ bool HttpRequest(const HttpCall& call, int& status, std::string& body, std::stri
                                 : nullptr;
     if (request)
     {
+#if defined(WINHTTP_OPTION_REDIRECT_POLICY) && defined(WINHTTP_OPTION_REDIRECT_POLICY_NEVER)
+        if (!call.followRedirects)
+        {
+            DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+            if (!WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof policy))
+            {
+                error = "no connection (WinHTTP redirect policy unavailable)";
+                WinHttpCloseHandle(request);
+                if (connect) WinHttpCloseHandle(connect);
+                WinHttpCloseHandle(session);
+                return false;
+            }
+        }
+#endif
         std::wstring header;
         for (const std::string& h : call.headers) header += Wide(h) + L"\r\n";
         if (WinHttpSendRequest(request, header.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : header.c_str(), (DWORD)-1L,
@@ -224,7 +244,7 @@ bool HttpRequest(const HttpCall& call, int& status, std::string& body, std::stri
     g_curl.easy_setopt(c, CURLOPT_URL, url.c_str());
     g_curl.easy_setopt(c, CURLOPT_USERAGENT, userAgent.c_str());
     g_curl.easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-    g_curl.easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    g_curl.easy_setopt(c, CURLOPT_FOLLOWLOCATION, call.followRedirects ? 1L : 0L);
     g_curl.easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
     g_curl.easy_setopt(c, CURLOPT_TIMEOUT, timeout);
     g_curl.easy_setopt(c, CURLOPT_WRITEFUNCTION, (size_t (*)(char*, size_t, size_t, void*))Write);
@@ -323,6 +343,8 @@ bool HttpRequest(const HttpCall& call, int& status, std::string& body, std::stri
         if (failed() || !conn) break;
         env->CallVoidMethod(conn, env->GetMethodID(connClass, "setConnectTimeout", "(I)V"), 10000);
         env->CallVoidMethod(conn, env->GetMethodID(connClass, "setReadTimeout", "(I)V"), (jint)(call.timeout * 1000));
+        env->CallVoidMethod(conn, env->GetMethodID(connClass, "setInstanceFollowRedirects", "(Z)V"), call.followRedirects ? JNI_TRUE : JNI_FALSE);
+        if (failed()) break;
         const jmethodID prop = env->GetMethodID(connClass, "setRequestProperty", "(Ljava/lang/String;Ljava/lang/String;)V");
         env->CallVoidMethod(conn, prop, jstr("User-Agent"), jstr(userAgent));
         if (failed()) break;
@@ -490,7 +512,7 @@ bool Request(const HttpCall& call, int& status, std::string& body, std::string& 
     curl_easy_setopt(c, CURLOPT_URL, url.c_str());
     curl_easy_setopt(c, CURLOPT_USERAGENT, userAgent.c_str());
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, call.followRedirects ? 1L : 0L);
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(c, CURLOPT_TIMEOUT, timeout);
     const bool sends = !post.empty() || call.method == "POST" || call.method == "PUT" || call.method == "PATCH";

@@ -46,7 +46,14 @@
 #define STBI_NO_STDIO
 #include "thirdparty/stb_image.h"
 #undef STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STBI_WRITE_NO_STDIO
+#include "thirdparty/stb_image_write.h"
+#undef STB_IMAGE_WRITE_IMPLEMENTATION
 #include "launcher.h"
+#include "steamgrid_key.h"
+#include "steamgrid_search.h"
+#include "square_art.h"
 #include "diagnostics.h" // (REPORT A BUG: the version, the device and the end of game.log)
 #include "n3ds.h" // (Omega Ruby and Alpha Sapphire: listed and started)
 #include "now_playing.h" // (the music bar on the home screen)
@@ -1473,6 +1480,43 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         else if (row == 3) raClose();
         if (raOpen) raBuild();
     };
+    // SteamGridDB key (Settings > GAME LIST): typed here, shown only as a character count,
+    // and kept in steamgriddb.key beside the settings. Empty on SAVE removes it.
+    bool steamKeyOpen = false;
+    std::string steamKey, steamKeyNote, steamVerifyShown;
+    Menu steamKeyMenu;
+    auto steamKeyBuild = [&]() {
+        steamKeyMenu.items.clear();
+        steamKeyMenu.items.push_back({ "STEAMGRIDDB API KEY", (steamKey.empty() ? std::string("...") : std::to_string(steamKey.size()) + " CHARACTERS") + "_", true });
+        steamKeyMenu.items.push_back({ "SAVE KEY", "" });
+        steamKeyMenu.items.push_back({ "REMOVE KEY", "" });
+        steamKeyMenu.items.push_back({ "CANCEL", "" });
+        steamKeyMenu.selected = std::min(steamKeyMenu.selected, 3);
+    };
+    auto steamKeyClose = [&]() {
+        steamKeyOpen = false;
+        std::fill(steamKey.begin(), steamKey.end(), '\0');
+        steamKey.clear();
+        SDL_StopTextInput();
+    };
+    auto steamKeyShown = [&](const char* shown) {
+        for (Launcher::Setting& it : page.items)
+            if (it.key && !strcmp(it.key, "!sgdb_key") && !it.values.empty()) it.values[0].second = shown;
+    };
+    auto steamKeyActivate = [&](int row) {
+        if (row == 1 || row == 2)
+        {
+            const std::string value = row == 2 ? std::string() : steamKey;
+            const bool saved = SteamGridKey::Save(fo.settings + "/steamgriddb.key", value);
+            steamKeyShown(saved ? (value.empty() ? "REMOVED" : "SAVED") : "NOT SAVED");
+            steamKeyClose();
+            page.Open(fo.cfg, true);
+            steamKeyShown(saved ? (value.empty() ? "REMOVED" : "SAVED") : "NOT SAVED");
+            return;
+        }
+        if (row == 3) steamKeyClose();
+        if (steamKeyOpen) steamKeyBuild();
+    };
     // The list's look (GAME LIST on the settings page: COLOUR, BACKGROUND), read again when one
     // of them changes or the ROM folder (where a phone's picture is) does.
     Launcher::Theme theme;
@@ -1483,6 +1527,25 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         if (key && !strncmp(key, "list_", 5)) Launcher::LoadLook(fo.cfg, fo.art, theme, background);
         if(key && !strcmp(key,"list_sort"))reorderLibrary();
         if(key && !strcmp(key,"!favourite"))toggleFavourite();
+        if (key && !strcmp(key, "!sgdb_key"))
+        {
+            steamKeyOpen = true;
+            steamKey.clear();
+            steamKeyNote.clear();
+            steamKeyMenu.selected = 0;
+            SDL_StartTextInput();
+            steamKeyBuild();
+            return;
+        }
+        if (key && !strcmp(key, "!sgdb_verify"))
+        {
+            std::string value, message;
+            if (!SteamGridKey::Read(fo.settings + "/steamgriddb.key", value)) message = "NO VALID KEY SAVED";
+            else SteamGridKey::Verify(value, message);
+            steamVerifyShown = message;
+            if (!page.items[page.selected].values.empty()) page.items[page.selected].values[0].second = message;
+            return;
+        }
         if (key && !strcmp(key, "!roms_folder") && Launcher::CanChooseRomFolder()) { pickRomFolder(); return; }
         if (key && !strcmp(key, "!setup")) { if (guide) toggleGuide(); Launcher::Focus().page = -1; Launcher::Focus().side = -1; Launcher::OpenSetup(0); return; }
         if (key && !strcmp(key, "!ra_login"))
@@ -2114,13 +2177,108 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
     std::vector<int> kbIds;
     int kbLayer = 0;
     auto kbBuild = [&]() { Launcher::BuildKeyboard(kb, kbIds, Launcher::Focus().text, kbLayer, Launcher::KbPrompt(), Launcher::KbDone()); };
-    auto dialogClose = [&]() { Launcher::Focus().dialog = 0; kb.open = false; SDL_StopTextInput(); };
-    auto importPicture = [&](const std::string& rom, const std::string& path) {
+    std::vector<SteamGrid::Game> steamGames;
+    std::vector<SteamGrid::Image> steamImages;
+    std::vector<unsigned char> pendingArt;
+    std::string pendingArtRom;
+    size_t steamPage = 0, steamChosen = 0;
+    int steamTempN = 0;
+    auto steamList = [&](bool images) {
+        Launcher::GlassFocus& f = Launcher::Focus();
+        const size_t count = images ? steamImages.size() : steamGames.size();
+        const size_t pages = std::max<size_t>(1, (count + 3) / 4);
+        steamPage = std::min(steamPage, pages - 1);
+        f.dialog = images ? 26 : 25; f.drow = 0;
+        f.dTitle = images ? "Choose Cover Art" : "Choose A Game";
+        f.dMsg = "SteamGridDB - page " + std::to_string(steamPage + 1) + "/" + std::to_string(pages) +
+                 (images ? ". Covers listed by artist and size." : ". Choose the matching title.");
+        f.dItems.clear(); f.dPaths.clear();
+        for (size_t i = steamPage * 4; i < count && i < (steamPage + 1) * 4; ++i)
+        {
+            if (images)
+            {
+                const auto& x = steamImages[i];
+                f.dItems.push_back(x.author.substr(0, 30) + "  " + std::to_string(x.width) + "x" + std::to_string(x.height));
+            }
+            else f.dItems.push_back(steamGames[i].name);
+            f.dPaths.push_back("#item:" + std::to_string(i));
+        }
+        if (steamPage) { f.dItems.push_back("Previous Page"); f.dPaths.push_back("#prev"); }
+        if (steamPage + 1 < pages) { f.dItems.push_back("Next Page"); f.dPaths.push_back("#next"); }
+        f.dItems.push_back("Cancel"); f.dPaths.push_back("#close");
+    };
+    auto dialogClose = [&]() {
+        if (Launcher::Focus().dialog == 28) { pendingArt.clear(); pendingArtRom.clear(); }
+        Launcher::Focus().dialog = 0; kb.open = false; SDL_StopTextInput();
+    };
+    auto applyPendingArt = [&](bool fit) {
         std::string error;
-        const bool ok = Launcher::ImportArt(rom, fo.settings, path, error);
-        fprintf(stderr, "[launcher] picture for %s: %s (%s)\n", rom.c_str(), path.c_str(), ok ? "kept" : error.c_str());
-        if (ok) { dialogClose(); reorderLibrary(); note = "PICTURE CHANGED"; }
-        else { note = error; Launcher::Focus().dMsg = error; }
+        std::vector<unsigned char> output;
+        bool ok = !pendingArt.empty() && !pendingArtRom.empty();
+        if (ok && fit)
+        {
+            int w = 0, h = 0, channels = 0;
+            unsigned char* rgba = stbi_load_from_memory(pendingArt.data(), (int)pendingArt.size(), &w, &h, &channels, 4);
+            std::vector<uint8_t> rgb;
+            ok = rgba && SquareArt::Fit(rgba, w, h, 512, rgb);
+            if (rgba) stbi_image_free(rgba);
+            if (ok)
+                ok = stbi_write_jpg_to_func([](void* ctx, void* data, int size) {
+                    auto& bytes = *static_cast<std::vector<unsigned char>*>(ctx);
+                    const auto* p = static_cast<unsigned char*>(data);
+                    bytes.insert(bytes.end(), p, p + size);
+                }, &output, 512, 512, 3, rgb.data(), 95) != 0;
+            if (!ok) error = "COULD NOT RESIZE THE PICTURE";
+        }
+        else if (ok) output = pendingArt;
+        if (ok)
+        {
+            std::string temp;
+            do { temp = fo.settings + "/.fulldex-art-" + std::to_string(steamTempN++); } while (Exists(temp));
+            FILE* file = fopen(temp.c_str(), "wb");
+            if (!file) { ok = false; error = "COULD NOT CREATE TEMPORARY PICTURE"; }
+            else
+            {
+                const bool wrote = fwrite(output.data(), 1, output.size(), file) == output.size();
+                const bool closed = fclose(file) == 0;
+                ok = wrote && closed && Launcher::ImportArt(pendingArtRom, fo.settings, temp, error);
+                if (!ok && error.empty()) error = "COULD NOT WRITE THE PICTURE";
+                remove(temp.c_str()); // The temporary file created just above.
+            }
+        }
+        pendingArt.clear(); pendingArtRom.clear();
+        dialogClose();
+        if (ok) reorderLibrary();
+        note = ok ? "PICTURE CHANGED" : (error.empty() ? "COULD NOT READ THE PICTURE" : error);
+    };
+    auto offerArt = [&](std::vector<unsigned char>&& bytes, const std::string& gameRom) {
+        int w = 0, h = 0, channels = 0;
+        if (!Launcher::ImageAllowed(bytes.data(), bytes.size()) ||
+            !stbi_info_from_memory(bytes.data(), (int)bytes.size(), &w, &h, &channels))
+        {
+            note = "THAT PICTURE COULD NOT BE READ: PNG OR JPG ONLY";
+            Launcher::Focus().dMsg = note;
+            return;
+        }
+        pendingArt = std::move(bytes); pendingArtRom = gameRom;
+        if (w == h) { applyPendingArt(false); return; }
+        Launcher::GlassFocus& f = Launcher::Focus();
+        f.dialog = 28; f.drow = 0;
+        f.dTitle = "Resize For Square Artwork?";
+        f.dMsg = std::to_string(w) + " x " + std::to_string(h) +
+                 ". Fit keeps the whole image with black borders. Crop fills the square. The original is unchanged.";
+        f.dItems = { "Fit Whole Image", "Use Center Crop", "Cancel" };
+        f.dPaths = { "#fit", "#crop", "#close" };
+    };
+    auto importPicture = [&](const std::string& rom, const std::string& path) {
+        std::vector<unsigned char> bytes;
+        if (!Launcher::ReadFile(path, bytes))
+        {
+            note = "COULD NOT READ THE PICTURE";
+            Launcher::Focus().dMsg = note;
+            return;
+        }
+        offerArt(std::move(bytes), rom);
     };
     // What Manage Saves leaves for the platform (saves_page.h): a folder opened, or the game
     // started from a state (Play From Slot, Play Anyway).
@@ -2229,6 +2387,53 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         }
         const std::string rom = noGame ? std::string() : games[selected].rom;
         auto settle = [&]() { const Launcher::View v = view(); if (v.SpotOf(selected) < 0) selected = Launcher::FirstIn(v); };
+        if (F.dialog == 28)
+        {
+            const std::string pick = F.drow >= 0 && F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : "#close";
+            if (pick == "#fit") applyPendingArt(true);
+            else if (pick == "#crop") applyPendingArt(false);
+            else { pendingArt.clear(); pendingArtRom.clear(); dialogClose(); }
+            return;
+        }
+        if (F.dialog == 25 || F.dialog == 26)
+        {
+            const bool images = F.dialog == 26;
+            const std::string pick = F.drow >= 0 && F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : "#close";
+            if (pick == "#close") { dialogClose(); return; }
+            if (pick == "#prev") { --steamPage; steamList(images); return; }
+            if (pick == "#next") { ++steamPage; steamList(images); return; }
+            if (pick.rfind("#item:", 0) == 0)
+            {
+                const size_t i = static_cast<size_t>(strtoul(pick.c_str() + 6, nullptr, 10));
+                if (!images && i < steamGames.size())
+                {
+                    std::string key, error;
+                    if (!SteamGridKey::Read(fo.settings + "/steamgriddb.key", key)) { dialogClose(); note = "SET A STEAMGRIDDB KEY IN SETTINGS FIRST"; return; }
+                    if (!SteamGrid::Grids(key, steamGames[i].id, steamImages, error)) { dialogClose(); note = error; return; }
+                    if (steamImages.empty()) { dialogClose(); note = "NO SUPPORTED STEAMGRIDDB COVERS FOUND"; return; }
+                    steamPage = 0; steamList(true); return;
+                }
+                if (images && i < steamImages.size())
+                {
+                    steamChosen = i;
+                    F.dialog = 27; F.drow = 1;
+                    F.dTitle = "Use This Cover?";
+                    F.dMsg = "By " + steamImages[i].author + ". This replaces the current picture for this entry.";
+                    F.dItems = { "Use Cover", "Cancel" }; F.dPaths = { "#use", "#close" };
+                    return;
+                }
+            }
+            dialogClose(); return;
+        }
+        if (F.dialog == 27)
+        {
+            const std::string pick = F.drow >= 0 && F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : "#close";
+            if (pick != "#use" || steamChosen >= steamImages.size()) { dialogClose(); return; }
+            std::string bytes, error;
+            if (!SteamGrid::Download(steamImages[steamChosen], bytes, error)) { dialogClose(); note = error; return; }
+            offerArt(std::vector<unsigned char>(bytes.begin(), bytes.end()), rom);
+            return;
+        }
         if (F.dialog == 1)
         {
             if (F.drow == 0)
@@ -2383,14 +2588,13 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
             }
             if (F.drow == 1)
             {
-                // (The browser, with a search for the game's box art: the player saves one, then imports it.)
-                std::string q = Launcher::ShortName(games[selected]) + " Pokemon box art", url = "https://www.google.com/search?tbm=isch&q=";
-                for (unsigned char ch : q)
-                    if (isalnum(ch)) url += (char)ch;
-                    else if (ch == ' ') url += '+';
-                    else { char hex[4]; snprintf(hex, sizeof hex, "%%%02X", ch); url += hex; }
-                if (SDL_OpenURL(url.c_str()) != 0) fprintf(stderr, "[launcher] could not open %s: %s\n", url.c_str(), SDL_GetError());
-                note = "OPENED IN YOUR BROWSER: SAVE A PICTURE, THEN IMPORT IT HERE";
+                std::string key, error;
+                if (!SteamGridKey::Read(fo.settings + "/steamgriddb.key", key)) { note = "SET A STEAMGRIDDB KEY IN SETTINGS FIRST"; return; }
+                if (!SteamGrid::Search(key, SteamGrid::SearchName(Launcher::ShortName(games[selected]),
+                                                                   Launcher::IsHack(games[selected])),
+                                       steamGames, error)) { note = error; return; }
+                if (steamGames.empty()) { note = "NO MATCHING STEAMGRIDDB GAMES"; return; }
+                steamPage = 0; steamList(false);
                 return;
             }
             if (F.drow == 2 || F.drow == 3)
@@ -2431,7 +2635,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         }
     };
     auto modalMenuOpen = [&]() {
-        bool open = raOpen || keysOpen || (Launcher::Focus().dialog > 0 && !guide);
+        bool open = raOpen || steamKeyOpen || keysOpen || (Launcher::Focus().dialog > 0 && !guide);
 #ifdef SSR_UPDATER
         open |= updateMenu.open;
 #endif
@@ -2601,6 +2805,65 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                         raMenu.selected = row;
                         raActivate(row);
                         if (raOpen && row <= 1) SDL_StartTextInput(); // (a phone's keyboard, again)
+                    }
+                }
+                else if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED || e.type == SDL_JOYDEVICEADDED ||
+                         e.type == SDL_JOYDEVICEREMOVED || e.type == SDL_WINDOWEVENT)
+                    goto normal;
+                any = SDL_PollEvent(&e);
+                continue;
+            }
+            // (SteamGridDB's key entry takes the keyboard, buttons and taps while it is up.)
+            if (steamKeyOpen && e.type != SDL_QUIT)
+            {
+                if (e.type == SDL_TEXTINPUT && steamKeyMenu.selected == 0)
+                {
+                    for (const char* p = e.text.text; *p; p++)
+                        if ((unsigned char)*p >= 32 && (unsigned char)*p < 128 && steamKey.size() < 128) steamKey += *p;
+                    steamKeyNote.clear();
+                    steamKeyBuild();
+                }
+                else if (e.type == SDL_KEYDOWN)
+                {
+                    const SDL_Scancode sc = e.key.keysym.scancode;
+                    if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_AC_BACK) steamKeyClose();
+                    else if (sc == SDL_SCANCODE_BACKSPACE && steamKeyMenu.selected == 0)
+                    {
+                        if (!steamKey.empty()) steamKey.pop_back();
+                        steamKeyBuild();
+                    }
+                    else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER)
+                    {
+                        if (steamKeyMenu.selected == 0) { steamKeyMenu.selected = 1; steamKeyBuild(); }
+                        else steamKeyActivate(steamKeyMenu.selected);
+                    }
+                    else if (sc == SDL_SCANCODE_TAB || sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_UP)
+                    {
+                        steamKeyMenu.selected = (steamKeyMenu.selected + (sc == SDL_SCANCODE_UP ? 3 : 1)) % 4;
+                        steamKeyBuild();
+                    }
+                }
+                else if (e.type == SDL_CONTROLLERBUTTONDOWN)
+                {
+                    const int b = e.cbutton.button;
+                    if (b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_BACK) steamKeyClose();
+                    else if (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_START) steamKeyActivate(steamKeyMenu.selected);
+                    else if (b == SDL_CONTROLLER_BUTTON_DPAD_UP || b == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
+                    {
+                        steamKeyMenu.selected = (steamKeyMenu.selected + (b == SDL_CONTROLLER_BUTTON_DPAD_UP ? 3 : 1)) % 4;
+                        steamKeyBuild();
+                    }
+                }
+                else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT)
+                {
+                    int ww = 1, wh = 1;
+                    ListWindowSize(window, &ww, &wh);
+                    const int row = steamKeyMenu.ItemAt(e.button.x * canvas.w / std::max(1, ww), e.button.y * canvas.h / std::max(1, wh));
+                    if (row >= 0)
+                    {
+                        steamKeyMenu.selected = row;
+                        steamKeyActivate(row);
+                        if (steamKeyOpen && row == 0) SDL_StartTextInput();
                     }
                 }
                 else if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED || e.type == SDL_JOYDEVICEADDED ||
@@ -3655,6 +3918,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
             for (Launcher::Setting& it : page.items)
             {
                 if (it.key && !strcmp(it.key, "!ra_login") && !it.values.empty()) it.values[0].second = raAccountShown();
+                if (it.key && !strcmp(it.key, "!sgdb_verify") && !it.values.empty() && !steamVerifyShown.empty()) it.values[0].second = steamVerifyShown;
                 if (it.key && !strcmp(it.key, "!roms_folder") && !it.values.empty() && it.values[0].second == "CHOOSE" && !fo.roms.empty())
                 {
                     // (The folder's own name: a whole path ran over the row's name. The preview shows it all.)
@@ -3688,6 +3952,10 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 raMenu.Draw(canvas, "RETROACHIEVEMENTS: LOG IN",
                             raField == 0 ? "TYPE YOUR USER NAME, THEN ENTER" : raField == 1 ? "TYPE YOUR PASSWORD, THEN ENTER" : "ENTER: LOG IN   ESC: CANCEL",
                             raNote);
+            if (steamKeyOpen)
+                steamKeyMenu.Draw(canvas, "STEAMGRIDDB API KEY",
+                                  "TYPE YOUR KEY, THEN SAVE. EMPTY REMOVES IT.   ESC: CANCEL",
+                                  steamKeyNote);
             if (keysOpen)
             {
                 std::string kh = keysCapture >= 0 ? (keysKeyboard ? "ESC: LEAVE IT AS IT WAS" : "OR WAIT 5 SECONDS: AS IT WAS")

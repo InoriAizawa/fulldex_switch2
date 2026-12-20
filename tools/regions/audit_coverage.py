@@ -16,6 +16,10 @@ def audit(root, funcs=(), portable=()):
                               (root / 'frontend/gamecode.h').read_text()))
     launcher = dict(re.findall(r'\{\s*"([A-Z0-9]{4})",\s*"[^"]+",\s*"([^"]+\.sav)"\s*\}',
                                (root / 'frontend/launcher.h').read_text()))
+    # Launcher also appends RegionalProfiles::profiles from this generated header.
+    if 'RegionalProfiles::profiles' in (root / 'frontend/launcher.h').read_text():
+        launcher.update(re.findall(r'\{\s*"([A-Z0-9]{4})",\s*"[A-Z0-9]{4}",\s*"[^"]+",\s*"([^"]+\.sav)",',
+                                   (root / 'frontend/regional_profiles.h').read_text()))
     shifts = {}
     for path in sorted((root / 'tools/soulsilver').glob('*.json')):
         profile = json.loads(path.read_text())

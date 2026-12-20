@@ -274,6 +274,25 @@ public:
     void* JitRWBase;
     void* JitRWStart;
     void* JitRXStart;
+#ifdef __SWITCH2__
+    // kaiHEN blocks svcMapProcessCodeMemory for game-role homebrew: the code
+    // memory is a libnx JIT buffer (staging RW + RO-published RX, see
+    // ARMJIT_Compiler.cpp). JitBroken means jitCreate failed and the caller
+    // must run the interpreter instead (NDS::RunFrame checks IsJitBroken()).
+    bool JitBroken = false;
+    // Offset of the rebased code base (past the shared thunks) from
+    // jitGetRwAddr(). PublishJitRange adds it to code-relative offsets.
+    size_t JitStagingBaseOffset = 0;
+    void PublishJitRange(size_t offset, size_t size);
+#endif
+    bool IsJitBroken() const
+    {
+#ifdef __SWITCH2__
+        return JitBroken;
+#else
+        return false;
+#endif
+    }
 #endif
     void* CodeMemBase;
 

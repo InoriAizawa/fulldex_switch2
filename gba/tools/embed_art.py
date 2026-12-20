@@ -13,7 +13,7 @@ import sys
 
 def main():
     art_dir, out = sys.argv[1], sys.argv[2]
-    names = sorted(n for n in os.listdir(art_dir) if n.lower().endswith('.jpg')) if os.path.isdir(art_dir) else []
+    names = sorted(n for n in os.listdir(art_dir) if n.lower().endswith('.jpg')) if art_dir != '--none' and os.path.isdir(art_dir) else []
     lines = ['// Made by tools/embed_art.py from art/: do not edit.', '#pragma once', '',
              'struct WideArt', '{', '    const char* code;', '    const unsigned char* jpg;', '    unsigned size;', '};', '']
     table = []

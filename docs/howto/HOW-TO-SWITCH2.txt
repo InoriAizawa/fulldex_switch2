@@ -1,0 +1,41 @@
+POKEMON FULLDEX ON THE NINTENDO SWITCH 2: HOW TO SET IT UP
+
+What you need: a Switch 2 with homebrew support, and your own ROMs.
+
+1. Unzip pokemon-ds-wide-all-switch2.zip to the root of the SD card.
+   It makes /switch/pokemon-ds-wide/ with an empty roms folder inside.
+2. Copy your ROMs (DS and GBA, any names) into /switch/pokemon-ds-wide/roms/.
+3. Start FullDex in full application mode from the Homebrew Menu.
+
+In the game list:
+  D-pad or stick: choose      A: play (or the game's menu)
+  Y: settings                 +: leave FullDex
+While playing, + opens the pause menu. QUIT there saves and goes back to the list.
+Touch screen: tap it in handheld mode. Docked, the right stick moves a cursor and ZL touches.
+
+Saves:
+  In /switch/pokemon-ds-wide/saves/ (black2.sav, soulsilver.sav, emerald.sav ...).
+  To carry on from an emulator or a flash cart, copy your save in under that name.
+  A game's menu > Manage Saves shows its save, its backups and its save states.
+
+Cover art:
+  Put your own JPEG or PNG pictures in /switch/pokemon-ds-wide/icons/ (named by
+  game code, e.g. IREO.jpg), or choose Change Picture on a game's menu. Change
+  Picture can also browse local files or fetch artwork from SteamGridDB after
+  entering your own API key under Settings > SteamGridDB API Key.
+
+Difference from the Switch 1 version:
+  HOME MENU ICONS (the forwarder installer) is not available on Switch 2 yet.
+  The Switch 1 build and its updates are a separate download.
+
+3DS games on Switch 2:
+  FullDex can prepare Pokemon Y on the console from your own decrypted .3ds
+  dump: open the 3DS Beta entry for Pokemon Y and choose the dump. Preparation
+  runs in FullDex and writes the result under /switch/pokemon-ds-wide/3ds-prepared/.
+  Playback uses the separate FullDex 3DS player NRO at
+  /switch/fulldex-3ds-player/fulldex-3ds-player.nro, built from the Toronja
+  Loader / 3dsrecomp runtime. The original .3ds dump must remain on the SD card.
+  Back up 3DS saves before testing. Other 3DS games on Switch use the existing
+  PC builder method described in the README.
+
+Help, bugs and updates: https://github.com/mamesj/fulldex

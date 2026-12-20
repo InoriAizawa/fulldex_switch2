@@ -5,6 +5,18 @@
 #include <string>
 #include "net_http.h"
 
+@interface FullDexRedirectDelegate : NSObject <NSURLSessionTaskDelegate>
+@property(nonatomic, assign) BOOL followRedirects;
+@end
+
+@implementation FullDexRedirectDelegate
+- (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task willPerformHTTPRedirection:(NSHTTPURLResponse*)response newRequest:(NSURLRequest*)request completionHandler:(void (^)(NSURLRequest*))completionHandler
+{
+    (void)session; (void)task; (void)response;
+    completionHandler(self.followRedirects ? request : nil);
+}
+@end
+
 namespace Achievements
 {
 
@@ -57,7 +69,12 @@ bool HttpRequest(const HttpCall& call, int& status, std::string& body, std::stri
         __block bool failed = false;
         gotBody->clear();
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
-        NSURLSessionDataTask* task = [[NSURLSession sharedSession]
+        FullDexRedirectDelegate* redirectDelegate = [[FullDexRedirectDelegate alloc] init];
+        redirectDelegate.followRedirects = call.followRedirects ? YES : NO;
+        NSURLSession* session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration]
+                                                              delegate:redirectDelegate
+                                                         delegateQueue:nil];
+        NSURLSessionDataTask* task = [session
             dataTaskWithRequest:request
               completionHandler:^(NSData* data, NSURLResponse* response, NSError* err) {
                 if (err)
@@ -75,7 +92,9 @@ bool HttpRequest(const HttpCall& call, int& status, std::string& body, std::stri
               }];
         [task resume];
         dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+        [session invalidateSession];
 #if !__has_feature(objc_arc)
+        [redirectDelegate release];
         dispatch_release(done);
 #endif
         if (failed) return false;

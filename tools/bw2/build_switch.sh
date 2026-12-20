@@ -18,15 +18,20 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$HERE"
 DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
 export DEVKITPRO
-BUILD="${SSR_SWITCH_BUILD:-build-switch-bw2}"
+# SSR_SWITCH2=1: Switch 2 toolchain (libounce) instead of Switch 1.
+SWITCH2="${SSR_SWITCH2:-0}"
+if [ "$SWITCH2" = 1 ]; then TC_PATH="libounce/cmake/Switch2.cmake"; else TC_PATH="cmake/Switch.cmake"; fi
+if [ "$SWITCH2" = 1 ]; then DEFAULT_BUILD=build-switch2-bw2; else DEFAULT_BUILD=build-switch-bw2; fi
+BUILD="${SSR_SWITCH_BUILD:-$DEFAULT_BUILD}"
 TITLE="${SSR_NRO_TITLE:-Pokemon Black 2}"
 ROMFS="${SSR_SWITCH_ROMFS:-}"
 
-[ -f "$DEVKITPRO/cmake/Switch.cmake" ] || { echo "devkitPro's Switch toolchain is not in $DEVKITPRO" >&2; exit 1; }
+[ -f "$DEVKITPRO/$TC_PATH" ] || { echo "devkitPro's Switch toolchain ($TC_PATH) is not in $DEVKITPRO" >&2; exit 1; }
 # Configured every time, so that an older build folder picks up new options (the JIT).
 cmake -S . -B "$BUILD" -G Ninja \
-    -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
+    -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/$TC_PATH" \
     -DCMAKE_BUILD_TYPE=Release \
+    -DSSR_SWITCH2="$SWITCH2" \
     -DSSR_GENERATED_DIR="$HERE/tools/bw2/stubgen" \
     -DSSR_NRO_TITLE="$TITLE" \
     -DSSR_SWITCH_ROMFS="$ROMFS" \

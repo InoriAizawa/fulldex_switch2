@@ -16,6 +16,7 @@
 #include <mgba-util/crc32.h>
 
 #include "fly_gba.h"
+#include "repel_counter.h"
 
 namespace GbaItems
 {
@@ -130,6 +131,9 @@ public:
     void Find(mCore* c, const std::vector<uint8_t>& clean, const GbaFly::Fns* field)
     {
         core = c;
+#ifdef __SWITCH2__
+        cleanCrc = clean.empty() ? 0 : doCrc32(clean.data(), clean.size());
+#endif
         fns = nullptr;
         tm = nullptr;
         fly = field;
@@ -179,13 +183,22 @@ public:
     bool PicksMon(int id) const { return CanUse(id) && !IsRepel(id); }
     bool PicksMove(int id) const { return IsPpOneMove(id); }
 
-    // The Repel's steps left (VarGet of its variable; -1 when the game can't be asked now).
+    // The Repel's steps left without executing game code; -1 for unknown layouts.
     int RepelSteps()
     {
         if (!Supported() || !pk_game_call_safe(core)) return -1;
         uint32_t r = 0;
         return Call(fns->varGet, { (uint32_t)fns->repelVar }, &r) ? (int)(r & 0xFFFF) : -1;
     }
+#ifdef __SWITCH2__
+    int RepelStepsDirect() const
+    {
+        if (!Supported() || !core) return -1;
+        return GbaRepel::ReadEmerald(cleanCrc,
+            [&](uint32_t addr) { return core->rawRead32(core, addr, -1); },
+            [&](uint32_t addr) { return core->rawRead16(core, addr, -1); });
+    }
+#endif
     bool FieldFree() { return Gate() == USED; } // (on the field, the controls free: a Repel can be used now)
     bool SetRepelSteps(int steps) { return Supported() && pk_game_call_safe(core) && Call(fns->varSet, { (uint32_t)fns->repelVar, (uint32_t)steps }); }
     // A Repel, on the field: the steps (its holdEffectParam) into the Repel counter, one out of the bag.
@@ -332,6 +345,9 @@ public:
 
 private:
     mCore* core = nullptr;
+#ifdef __SWITCH2__
+    uint32_t cleanCrc = 0;
+#endif
     const Fns* fns = nullptr;
     const TmFns* tm = nullptr;
     const GbaFly::Fns* fly = nullptr;

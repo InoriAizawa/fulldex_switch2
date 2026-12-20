@@ -23,12 +23,18 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$HERE"
 DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
 export DEVKITPRO
+# SSR_SWITCH2=1: Nintendo Switch 2 (libounce's Switch2.cmake toolchain, drako3d/uam2,
+# -lkaihen JIT provider) instead of Switch 1. Unset: the Switch 1 build, unchanged.
+SWITCH2="${SSR_SWITCH2:-0}"
+if [ "$SWITCH2" = 1 ]; then TC_PATH="libounce/cmake/Switch2.cmake"; else TC_PATH="cmake/Switch.cmake"; fi
 JIT="${SSR_SWITCH_JIT:-0}"
 if [ "$JIT" = 1 ]; then
-    BUILD="${SSR_SWITCH_BUILD:-build-switch-jit}"
+    if [ "$SWITCH2" = 1 ]; then DEFAULT_BUILD=build-switch2-jit; else DEFAULT_BUILD=build-switch-jit; fi
+    BUILD="${SSR_SWITCH_BUILD:-$DEFAULT_BUILD}"
     GEN="${SSR_SWITCH_GEN:-$HERE/gen}"
 else
-    BUILD="${SSR_SWITCH_BUILD:-build-switch}"
+    if [ "$SWITCH2" = 1 ]; then DEFAULT_BUILD=build-switch2; else DEFAULT_BUILD=build-switch; fi
+    BUILD="${SSR_SWITCH_BUILD:-$DEFAULT_BUILD}"
     GEN="$HERE/gen"
 fi
 
@@ -36,16 +42,22 @@ say() { printf '\n== %s\n' "$*"; }
 fail() { printf '\nerror: %s\n' "$*" >&2; exit 1; }
 
 # The toolchain.
-[ -f "$DEVKITPRO/cmake/Switch.cmake" ] ||
-    fail "devkitPro's Switch toolchain is not in $DEVKITPRO. Install devkitPro, then: sudo dkp-pacman -S switch-dev switch-sdl2"
+[ -f "$DEVKITPRO/$TC_PATH" ] ||
+    fail "devkitPro's Switch toolchain ($TC_PATH) is not in $DEVKITPRO. Install devkitPro, then: sudo dkp-pacman -S switch-dev switch-sdl2"
 [ -f "$DEVKITPRO/portlibs/switch/lib/libSDL2.a" ] ||
     fail "SDL2 for the Switch is missing: sudo dkp-pacman -S switch-sdl2"
+if [ "$SWITCH2" = 1 ]; then
+    [ -f "$DEVKITPRO/libounce/cmake/Switch2.cmake" ] ||
+        fail "libounce is missing in $DEVKITPRO: install the Switch 2 devkit (ouncebrew/ounce-devkit)"
+    [ -f "$DEVKITPRO/portlibs/switch2/bin/aarch64-none-elf-pkg-config" ] ||
+        fail "Switch 2 portlibs are missing: install ouncevk from the ounce pacman repository"
+fi
 for tool in cmake ninja; do
     command -v "$tool" >/dev/null || fail "$tool is not installed (sudo apt install cmake ninja-build)"
 done
 
 # The game's code, generated from the ROM (once).
-if [ ! -f gen/sources.cmake ]; then
+if [ ! -f "$GEN/sources.cmake" ]; then
     ROM="${1:-}"
     [ -n "$ROM" ] || fail "gen/ is missing: give your SoulSilver (US) ROM, e.g. tools/switch/build.sh ~/soulsilver.nds"
     [ -f "$ROM" ] || fail "no such file: $ROM"
@@ -71,9 +83,11 @@ fi
 PKGCONF=()
 if [ "$(realpath -m "$DEVKITPRO")" != /opt/devkitpro ]; then
     mkdir -p "$BUILD"
+    PKGCONF_LIBDIR="$DEVKITPRO/portlibs/switch/lib/pkgconfig"
+    [ "$SWITCH2" = 1 ] && PKGCONF_LIBDIR="$DEVKITPRO/portlibs/switch2/lib/pkgconfig:$PKGCONF_LIBDIR"
     cat > "$BUILD/pkg-config-switch" <<PKG
 #!/bin/sh
-export PKG_CONFIG_DIR= PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$DEVKITPRO/portlibs/switch/lib/pkgconfig"
+export PKG_CONFIG_DIR= PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$PKGCONF_LIBDIR"
 export PKG_CONFIG_SYSROOT_DIR="${DEVKITPRO%/opt/devkitpro}"
 exec pkg-config --static "\$@"
 PKG
@@ -82,18 +96,27 @@ PKG
 fi
 # A build folder made with devkitPro in another place (in Docker, say) starts again: CMake keeps
 # the compilers it found the first time.
-if [ -f "$BUILD/CMakeCache.txt" ] && ! grep -q "^CMAKE_TOOLCHAIN_FILE:[A-Z]*=$DEVKITPRO/cmake/Switch.cmake\$" "$BUILD/CMakeCache.txt"; then
-    say "devkitPro is somewhere else now: configuring $BUILD from the start"
-    rm -rf "$BUILD/CMakeCache.txt" "$BUILD/CMakeFiles"
+if [ -f "$BUILD/CMakeCache.txt" ] && ! grep -q "^CMAKE_TOOLCHAIN_FILE:[A-Z]*=$DEVKITPRO/$TC_PATH\$" "$BUILD/CMakeCache.txt"; then
+    fail "$BUILD was configured with a different toolchain; choose a separate SSR_SWITCH_BUILD directory"
 fi
 
 say "Configuring ($BUILD)"
+if [[ -n "${SSR_GBA_DIR:-}" ]]; then
+    PKGCONF+=("-DGBAW_WORK=${GBAW_WORK:-$HOME/pokemon-gba-wide}")
+fi
+if [[ "$SWITCH2" == 1 && "${SSR_ALL_GAMES:-OFF}" == ON ]]; then
+    if [[ -n "${SSR_DRAKO_INCLUDE:-}" ]]; then
+        PKGCONF+=("-DSSR_DRAKO_INCLUDE=$SSR_DRAKO_INCLUDE" "-DSSR_UAM=$SSR_UAM" "-DSSR_DEKO3D_LIB=$SSR_DEKO3D_LIB")
+    fi
+fi
 if [ "$JIT" = 1 ]; then
     # (Configured every time, so that an older build folder picks up new options.)
     [ -f "$GEN/sources.cmake" ] || fail "no generated tables in $GEN"
     cmake -S . -B "$BUILD" -G Ninja "${PKGCONF[@]}" \
-        -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
+        -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/$TC_PATH" \
         -DCMAKE_BUILD_TYPE=Release \
+        -DSSR_SWITCH2="$SWITCH2" \
+        -DSSR_3DS_TRANSLATOR="${SSR_3DS_TRANSLATOR:-OFF}" \
         -DSSR_GENERATED_DIR="$GEN" \
         -DSSR_NRO_TITLE="${SSR_NRO_TITLE:-ssrecomp}" \
         -DSSR_SWITCH_ROMFS="${SSR_SWITCH_ROMFS:-}" \
@@ -106,8 +129,9 @@ if [ "$JIT" = 1 ]; then
         -DSSR_JIT=ON
 elif [ ! -f "$BUILD/build.ninja" ]; then
     cmake -S . -B "$BUILD" -G Ninja "${PKGCONF[@]}" \
-        -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
+        -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/$TC_PATH" \
         -DCMAKE_BUILD_TYPE=Release \
+        -DSSR_SWITCH2="$SWITCH2" \
         -DSSR_GENERATED_DIR="$HERE/gen"
 fi
 
@@ -117,6 +141,7 @@ ninja -C "$BUILD" -j "$JOBS" ssrecomp_nro
 NRO="$BUILD/ssrecomp.nro"
 [ -f "$NRO" ] || fail "the build finished but $NRO was not made"
 say "Done: $NRO ($(du -h "$NRO" | cut -f1))"
+if [[ "${SSR_ALL_GAMES:-OFF}" == ON ]]; then exit 0; fi
 cat <<EOF
 
 On the Switch's SD card, make the folder /switch/ssrecomp/ and copy into it:

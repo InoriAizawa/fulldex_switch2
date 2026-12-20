@@ -25,6 +25,16 @@
 #include "launcher.h"
 #include "diagnostics.h" // (REPORT A BUG: the version, the device and the end of game.log)
 #include "n3ds.h" // (Omega Ruby and Alpha Sapphire: listed and started)
+#include "three_ds_browser.h"
+#include "steamgrid_key.h"
+#include "steamgrid_search.h"
+#include "square_art.h"
+#include <fcntl.h>
+#ifdef SSR_3DS_PREPARE_EXPERIMENTAL
+#include "three_ds_prepare.h"
+#include <atomic>
+#include <thread>
+#endif
 #include "cloud_autosync.h"
 #include "ui_lang_sdl.h"
 #include "controls.h"
@@ -246,6 +256,87 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
     // pictures and Home (favourites), those taken off the list left out; kept beside the settings.
     // The chosen game is handed back as its place in gamesIn.
     const std::string home = cfgPath.substr(0, cfgPath.find_last_of('/'));
+#ifdef SSR_3DS_PREPARE_EXPERIMENTAL
+    std::atomic<int> prepareState{0}, prepareProgress{0};
+    std::thread prepareThread;
+    std::string prepareError;
+#endif
+#ifdef __SWITCH2__
+    std::string threeDsFolder = "sdmc:";
+    size_t threeDsPage = 0;
+    const size_t threeDsPageSize = 4;
+    std::vector<ThreeDsBrowser::Entry> threeDsEntries;
+    auto threeDsBrowse = [&](const Launcher::Game& g) {
+        Launcher::GlassFocus& f = Launcher::Focus();
+        const bool ok = ThreeDsBrowser::List(threeDsFolder, threeDsEntries);
+        const size_t pages = std::max<size_t>(1, (threeDsEntries.size() + threeDsPageSize - 1) / threeDsPageSize);
+        threeDsPage = std::min(threeDsPage, pages - 1);
+        f.dialog = 22; f.drow = 0;
+        f.dTitle = "Choose A 3DS File";
+        const std::string shown = threeDsFolder.size() > 55 ? "..." + threeDsFolder.substr(threeDsFolder.size() - 52) : threeDsFolder;
+        f.dMsg = Launcher::TitleCase(g.name) + " - " + shown + "  Page " + std::to_string(threeDsPage + 1) + "/" + std::to_string(pages) +
+                 (ok ? "" : "  Cannot open this folder.");
+        f.dItems.clear(); f.dPaths.clear();
+        for (size_t i = threeDsPage * threeDsPageSize; i < threeDsEntries.size() && i < (threeDsPage + 1) * threeDsPageSize; ++i) {
+            const auto& entry = threeDsEntries[i];
+            f.dItems.push_back((entry.directory ? "[Folder] " : "") + entry.name);
+            f.dPaths.push_back((entry.directory ? "d:" : "f:") + entry.name);
+        }
+        if (threeDsPage) { f.dItems.push_back("Previous Page"); f.dPaths.push_back("#prev"); }
+        if (threeDsPage + 1 < pages) { f.dItems.push_back("Next Page"); f.dPaths.push_back("#next"); }
+        if (threeDsFolder != "sdmc:") { f.dItems.push_back("Parent Folder"); f.dPaths.push_back("#parent"); }
+        f.dItems.push_back("Cancel"); f.dPaths.push_back("#close");
+    };
+#endif
+    std::string artFolder = "sdmc:";
+    size_t artPage = 0;
+    std::vector<ThreeDsBrowser::Entry> artEntries;
+    auto artBrowse = [&]() {
+        Launcher::GlassFocus& f = Launcher::Focus();
+        const bool ok = ThreeDsBrowser::List(artFolder, artEntries, true);
+        const size_t pages = std::max<size_t>(1, (artEntries.size() + 3) / 4);
+        artPage = std::min(artPage, pages - 1);
+        f.dialog = 24; f.drow = 0; f.dTitle = "Choose A Picture";
+        const std::string shown = artFolder.size() > 55 ? "..." + artFolder.substr(artFolder.size() - 52) : artFolder;
+        f.dMsg = shown + "  Page " + std::to_string(artPage + 1) + "/" + std::to_string(pages) +
+                 (ok ? "" : "  Cannot open this folder.");
+        f.dItems.clear(); f.dPaths.clear();
+        for (size_t i = artPage * 4; i < artEntries.size() && i < (artPage + 1) * 4; ++i) {
+            const auto& e = artEntries[i];
+            f.dItems.push_back((e.directory ? "[Folder] " : "") + e.name);
+            f.dPaths.push_back((e.directory ? "d:" : "f:") + e.name);
+        }
+        if (artPage) { f.dItems.push_back("Previous Page"); f.dPaths.push_back("#prev"); }
+        if (artPage + 1 < pages) { f.dItems.push_back("Next Page"); f.dPaths.push_back("#next"); }
+        if (artFolder != "sdmc:") { f.dItems.push_back("Parent Folder"); f.dPaths.push_back("#parent"); }
+        f.dItems.push_back("Cancel"); f.dPaths.push_back("#close");
+    };
+    std::vector<SteamGrid::Game> steamGames;
+    std::vector<SteamGrid::Image> steamImages;
+    std::vector<unsigned char> pendingArt;
+    std::string pendingArtRom;
+    size_t steamPage = 0, steamChosen = 0;
+    auto steamList = [&](bool images) {
+        Launcher::GlassFocus& f = Launcher::Focus();
+        const size_t count = images ? steamImages.size() : steamGames.size();
+        const size_t pages = std::max<size_t>(1, (count + 3) / 4);
+        steamPage = std::min(steamPage, pages - 1);
+        f.dialog = images ? 26 : 25; f.drow = 0;
+        f.dTitle = images ? "Choose Cover Art" : "Choose A Game";
+        f.dMsg = "SteamGridDB - page " + std::to_string(steamPage + 1) + "/" + std::to_string(pages) +
+                 (images ? ". Covers listed by artist and size." : ". Choose the matching title.");
+        f.dItems.clear(); f.dPaths.clear();
+        for (size_t i = steamPage * 4; i < count && i < (steamPage + 1) * 4; ++i) {
+            if (images) {
+                const auto& x = steamImages[i];
+                f.dItems.push_back(x.author.substr(0, 30) + "  " + std::to_string(x.width) + "x" + std::to_string(x.height));
+            } else f.dItems.push_back(steamGames[i].name);
+            f.dPaths.push_back("#item:" + std::to_string(i));
+        }
+        if (steamPage) { f.dItems.push_back("Previous Page"); f.dPaths.push_back("#prev"); }
+        if (steamPage + 1 < pages) { f.dItems.push_back("Next Page"); f.dPaths.push_back("#next"); }
+        f.dItems.push_back("Cancel"); f.dPaths.push_back("#close");
+    };
     ExitTraceIn(home);
     std::vector<Launcher::Game> games;
     LibraryHistory library;
@@ -339,6 +430,21 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
     Launcher::LoadLook(cfgPath, listDir, theme, background);
     auto change = [&](int d) {
         const char* key = page.Change(d);
+        if (key && !strcmp(key, "!sgdb_key")) {
+            std::string value;
+            if (Keyboard("SteamGridDB API key (empty removes)", true, value)) {
+                const bool saved = SteamGridKey::Save(home + "/steamgriddb.key", value);
+                page.items[page.selected].values[0].second = saved ? (value.empty() ? "REMOVED" : "SAVED") : "NOT SAVED";
+            }
+            return;
+        }
+        if (key && !strcmp(key, "!sgdb_verify")) {
+            std::string value, message;
+            if (!SteamGridKey::Read(home + "/steamgriddb.key", value)) message = "NO VALID KEY SAVED";
+            else SteamGridKey::Verify(value, message);
+            page.items[page.selected].values[0].second = message;
+            return;
+        }
         if (key && !strncmp(key, "list_", 5)) Launcher::LoadLook(cfgPath, listDir, theme, background);
         if (key && !strcmp(key, "!releases")) { page.items[page.selected].values[0].second = "PHONE OR PC"; return; } // (No browser here: the release page is for another device.)
         if (key && !strcmp(key, "!keys"))
@@ -373,6 +479,25 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
     };
     while (appletMainLoop())
     {
+#ifdef SSR_3DS_PREPARE_EXPERIMENTAL
+        if (prepareState.load() == 1) {
+            Launcher::GlassFocus& f = Launcher::Focus();
+            f.dialog = 23; f.dTitle = "Preparing Pokemon Y";
+            f.dMsg = "Recompiling in FullDex: " + std::to_string(prepareProgress.load()) +
+                     "%. Keep the console powered on. Do not remove the SD card.";
+            f.dItems = { "Preparing..." }; f.dPaths = { "#wait" }; f.drow = 0;
+        } else if (prepareState.load() >= 2) {
+            const bool ok = prepareState.load() == 2;
+            if (prepareThread.joinable()) prepareThread.join();
+            prepareState.store(0);
+            Launcher::GlassFocus& f = Launcher::Focus();
+            f.dialog = 12; f.drow = 0;
+            f.dTitle = ok ? "Preparation Complete" : "Preparation Failed";
+            f.dMsg = ok ? "The game was recompiled on this console. Choose it again to play with the FullDex 3DS player. Keep the original ROM on the SD card."
+                        : "The game was not prepared: " + prepareError + ". The ROM and saves were not changed.";
+            f.dItems = { "OK" }; f.dPaths = { "#close" };
+        }
+#endif
 #ifdef SSR_ALL_GAMES
         // (Set during the last pass, which then showed INSTALLING... on the screen.)
         if (installIcons)
@@ -572,8 +697,8 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
             if (down & HidNpadButton_Y) guide = false;
             if (down & HidNpadButton_Plus) break;
         }
-        else if ((down & (ctl.PadCustom() ? action(Controls::Y) : (u64)HidNpadButton_Y)) || (tapSettings && !Launcher::Glassy(canvas)) ||
-                 (onSettings && (down & (ctl.PadCustom() ? action(Controls::A) : (u64)HidNpadButton_A))))
+        else if (Launcher::Focus().dialog != 23 && ((down & (ctl.PadCustom() ? action(Controls::Y) : (u64)HidNpadButton_Y)) || (tapSettings && !Launcher::Glassy(canvas)) ||
+                 (onSettings && (down & (ctl.PadCustom() ? action(Controls::A) : (u64)HidNpadButton_A)))))
         {
             guide = true;
             onSettings = false;
@@ -612,13 +737,75 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                 if (v.SpotOf(selected) < 0) selected = Launcher::FirstIn(v);
             };
             auto settle = [&]() { const Launcher::View v = view(); if (v.SpotOf(selected) < 0) selected = Launcher::FirstIn(v); };
-            auto closeDialog = [&]() { F.dialog = 0; kb.open = false; };
+            auto closeDialog = [&]() {
+                if (F.dialog == 28) { pendingArt.clear(); pendingArtRom.clear(); }
+                F.dialog = 0; kb.open = false;
+            };
+            auto applyPendingArt = [&](bool fit) {
+                std::string error;
+                std::vector<unsigned char> output;
+                bool ok = !pendingArt.empty() && !pendingArtRom.empty();
+                if (ok && fit) {
+#ifdef SSR_ALL_GAMES
+                    int w = 0, h = 0, channels = 0;
+                    unsigned char* rgba = stbi_load_from_memory(pendingArt.data(), (int)pendingArt.size(), &w, &h, &channels, 4);
+                    std::vector<uint8_t> rgb;
+                    ok = rgba && SquareArt::Fit(rgba, w, h, 512, rgb);
+                    if (rgba) stbi_image_free(rgba);
+                    if (ok) {
+                        ok = stbi_write_jpg_to_func([](void* ctx, void* data, int size) {
+                            auto& bytes = *static_cast<std::vector<unsigned char>*>(ctx);
+                            const auto* p = static_cast<unsigned char*>(data);
+                            bytes.insert(bytes.end(), p, p + size);
+                        }, &output, 512, 512, 3, rgb.data(), 95) != 0;
+                    }
+#else
+                    ok = false;
+#endif
+                    if (!ok) error = "COULD NOT RESIZE THE PICTURE";
+                } else if (ok) output = pendingArt;
+                if (ok) {
+                    const std::string temp = home + "/.fulldex-art-" + std::to_string((unsigned long long)armGetSystemTick()) + ".tmp";
+                    const int fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+                    if (fd < 0) { ok = false; error = "COULD NOT CREATE TEMPORARY PICTURE"; }
+                    else {
+                        FILE* file = fdopen(fd, "wb");
+                        if (!file) { close(fd); ok = false; error = "COULD NOT OPEN TEMPORARY PICTURE"; }
+                        else {
+                            const bool wrote = fwrite(output.data(), 1, output.size(), file) == output.size();
+                            const bool closed = fclose(file) == 0;
+                            ok = wrote && closed && Launcher::ImportArt(pendingArtRom, home, temp, error);
+                            if (!ok && error.empty()) error = "COULD NOT WRITE THE PICTURE";
+                        }
+                        remove(temp.c_str()); // This file was exclusively created above.
+                    }
+                }
+                pendingArt.clear(); pendingArtRom.clear();
+                closeDialog();
+                if (ok) { refresh(selected); settle(); }
+                note = ok ? "PICTURE CHANGED" : (error.empty() ? "COULD NOT READ THE PICTURE" : error);
+            };
+            auto offerArt = [&](std::vector<unsigned char>&& bytes, const std::string& gameRom) {
+                int w = 0, h = 0, channels = 0;
+                if (!Launcher::ImageAllowed(bytes.data(), bytes.size()) ||
+                    !stbi_info_from_memory(bytes.data(), (int)bytes.size(), &w, &h, &channels)) {
+                    closeDialog(); note = "THAT PICTURE COULD NOT BE READ: PNG OR JPG ONLY"; return;
+                }
+                pendingArt = std::move(bytes); pendingArtRom = gameRom;
+                if (w == h) { applyPendingArt(false); return; }
+                F.dialog = 28; F.drow = 0;
+                F.dTitle = "Resize For Square Artwork?";
+                F.dMsg = std::to_string(w) + " x " + std::to_string(h) +
+                    ". Fit keeps the whole image with black borders. Crop fills the square. The original is unchanged.";
+                F.dItems = { "Fit Whole Image", "Use Center Crop", "Cancel" };
+                F.dPaths = { "#fit", "#crop", "#close" };
+            };
             // The glass launcher by touch: what a tap lands on is chosen and used, as A would (a tap on a
             // game that is not the chosen one only chooses it); a tap beside the menu or a dialog closes it.
             if (tapX >= 0)
             {
                 if (F.dialog == 3 && kb.open) { const int hit = kb.ItemAt(tapX, tapY); if (hit >= 0) { kb.selected = hit; aDown = true; } }
-                else if (F.dialog) { const int row = Launcher::DialogAt(tapX, tapY); if (row >= 0) { F.drow = row; aDown = true; } else closeDialog(); }
+                else if (F.dialog) { const int row = Launcher::DialogAt(tapX, tapY); if (row >= 0) { F.drow = row; aDown = true; } else if (F.dialog != 23) closeDialog(); }
                 else if (F.popup >= 0) { const int row = Launcher::PopupAt(tapX, tapY); if (row >= 0) { F.popup = row; aDown = true; } else F.popup = -1; }
                 else
                 {
@@ -709,11 +896,12 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                 // The dialogs' rows: up and down, A does it, B closes.
                 const int rows = F.dialog >= 5 ? std::max(1, (int)F.dItems.size()) : F.dialog == 1 ? 3 : F.dialog == 4 ? 5 : 2;
                 if (dir == 3 || dir == 4) F.drow = (F.drow + (dir == 3 ? rows - 1 : 1)) % rows;
-                if (bDown) closeDialog();
+                if (bDown && F.dialog != 23) closeDialog();
                 else if (aDown && valid)
                 {
                     const std::string rom = games[selected].rom;
-                    if (F.dialog == 1)
+                    if (F.dialog == 23) {} // Preparation cannot be cancelled mid-write.
+                    else if (F.dialog == 1)
                     {
                         if (F.drow == 0)
                         {
@@ -748,31 +936,17 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                     {
                         if (F.drow == 0)
                         {
-                            // Import: the pictures in the artwork folder beside the settings (PNG or JPG,
-                            // put there from a PC or phone), in name order; up to 7 shown.
-                            std::vector<std::string> pics;
-                            std::error_code ec;
-                            for (const auto& e : std::filesystem::directory_iterator(std::filesystem::u8path(home + "/artwork"), ec))
-                            {
-                                std::string n = e.path().filename().string(), low = n;
-                                for (char& ch : low) ch = (char)tolower((unsigned char)ch);
-                                if (e.is_regular_file(ec) && low.size() > 4 && (low.compare(low.size() - 4, 4, ".png") == 0 || low.compare(low.size() - 4, 4, ".jpg") == 0 || low.compare(low.size() - 5, 5, ".jpeg") == 0)) pics.push_back(n);
-                            }
-                            std::sort(pics.begin(), pics.end());
-                            if (pics.size() > 7) pics.resize(7);
-                            std::string where = home + "/artwork";
-                            if (where.rfind("sdmc:", 0) == 0) where = where.substr(5);
-                            F.dTitle = "Import A Picture";
-                            F.dMsg = pics.empty() ? "No pictures yet. Put PNG or JPG files in " + where + " on the SD card, then come back here."
-                                                  : "Pictures in " + where + " on the SD card.";
-                            F.dItems = pics;
-                            F.dPaths = pics;
-                            F.dItems.push_back("Cancel");
-                            F.dPaths.push_back("#close");
-                            F.dialog = 7;
-                            F.drow = 0;
+                            artFolder = "sdmc:"; artPage = 0; artBrowse();
                         }
-                        else if (F.drow == 1) note = "FIND ARTWORK ON YOUR PHONE OR PC";
+                        else if (F.drow == 1) {
+                            std::string key, error;
+                            if (!SteamGridKey::Read(home + "/steamgriddb.key", key)) note = "SET A STEAMGRIDDB KEY IN SETTINGS FIRST";
+                            else if (!SteamGrid::Search(key, SteamGrid::SearchName(Launcher::ShortName(games[selected]),
+                                                                                   Launcher::IsHack(games[selected])),
+                                                        steamGames, error)) note = error;
+                            else if (steamGames.empty()) note = "NO MATCHING STEAMGRIDDB GAMES";
+                            else { steamPage = 0; steamList(false); }
+                        }
                         else if (F.drow == 2 || F.drow == 3)
                         {
                             const bool ok = Launcher::SetPair(home + "/fulldex-art.txt", rom, F.drow == 2 ? "placeholder" : "");
@@ -782,6 +956,132 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                         }
                         else closeDialog();
                     }
+                    else if (F.dialog == 28)
+                    {
+                        const std::string pick = F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : "#close";
+                        if (pick == "#fit") applyPendingArt(true);
+                        else if (pick == "#crop") applyPendingArt(false);
+                        else { pendingArt.clear(); pendingArtRom.clear(); closeDialog(); }
+                    }
+                    else if (F.dialog == 25 || F.dialog == 26)
+                    {
+                        const bool images = F.dialog == 26;
+                        const std::string pick = F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : "#close";
+                        if (pick == "#close") closeDialog();
+                        else if (pick == "#prev") { --steamPage; steamList(images); }
+                        else if (pick == "#next") { ++steamPage; steamList(images); }
+                        else if (pick.rfind("#item:", 0) == 0) {
+                            const size_t i = static_cast<size_t>(strtoul(pick.c_str() + 6, nullptr, 10));
+                            if (!images && i < steamGames.size()) {
+                                std::string key, error;
+                                if (!SteamGridKey::Read(home + "/steamgriddb.key", key)) { closeDialog(); note = "SET A STEAMGRIDDB KEY IN SETTINGS FIRST"; }
+                                else if (!SteamGrid::Grids(key, steamGames[i].id, steamImages, error)) { closeDialog(); note = error; }
+                                else if (steamImages.empty()) { closeDialog(); note = "NO SUPPORTED STEAMGRIDDB COVERS FOUND"; }
+                                else { steamPage = 0; steamList(true); }
+                            } else if (images && i < steamImages.size()) {
+                                steamChosen = i;
+                                F.dialog = 27; F.drow = 1;
+                                F.dTitle = "Use This Cover?";
+                                F.dMsg = "By " + steamImages[i].author + ". This replaces the current picture for this entry.";
+                                F.dItems = { "Use Cover", "Cancel" }; F.dPaths = { "#use", "#close" };
+                            }
+                        }
+                    }
+                    else if (F.dialog == 27)
+                    {
+                        const std::string pick = F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : "#close";
+                        if (pick != "#use" || steamChosen >= steamImages.size()) closeDialog();
+                        else {
+                            std::string bytes, error;
+                            bool ok = SteamGrid::Download(steamImages[steamChosen], bytes, error);
+                            if (!ok) { closeDialog(); note = error; }
+                            else offerArt(std::vector<unsigned char>(bytes.begin(), bytes.end()), rom);
+                        }
+                    }
+                    else if (F.dialog == 24)
+                    {
+                        const std::string pick = F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : "#close";
+                        if (pick == "#close") closeDialog();
+                        else if (pick == "#prev") { --artPage; artBrowse(); }
+                        else if (pick == "#next") { ++artPage; artBrowse(); }
+                        else if (pick == "#parent") {
+                            const size_t slash = artFolder.find_last_of('/');
+                            artFolder = slash == std::string::npos ? "sdmc:" : artFolder.substr(0, slash);
+                            artPage = 0; artBrowse();
+                        }
+                        else if (pick.rfind("d:", 0) == 0) {
+                            artFolder += "/" + pick.substr(2); artPage = 0; artBrowse();
+                        }
+                        else if (pick.rfind("f:", 0) == 0) {
+                            const std::string image = artFolder + "/" + pick.substr(2);
+                            std::vector<unsigned char> bytes;
+                            if (!Launcher::ReadFile(image, bytes)) { closeDialog(); note = "COULD NOT READ THE PICTURE"; }
+                            else offerArt(std::move(bytes), rom);
+                        }
+                    }
+#ifdef __SWITCH2__
+                    else if (F.dialog == 22)
+                    {
+                        const std::string pick = F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : "#close";
+                        if (pick == "#close") closeDialog();
+                        else if (pick == "#prev") { --threeDsPage; threeDsBrowse(games[selected]); }
+                        else if (pick == "#next") { ++threeDsPage; threeDsBrowse(games[selected]); }
+                        else if (pick == "#parent") {
+                            const size_t slash = threeDsFolder.find_last_of('/');
+                            threeDsFolder = slash == std::string::npos ? "sdmc:" : threeDsFolder.substr(0, slash);
+                            threeDsPage = 0; threeDsBrowse(games[selected]);
+                        }
+                        else if (pick.rfind("d:", 0) == 0) {
+                            threeDsFolder += "/" + pick.substr(2);
+                            threeDsPage = 0; threeDsBrowse(games[selected]);
+                        }
+                        else if (pick.rfind("f:", 0) == 0) {
+                            std::string path = threeDsFolder + "/" + pick.substr(2);
+                            const N3ds::Title* title = N3ds::Check(path, false);
+                            const bool matches = title && games[selected].code == title->code;
+                            const bool saved = matches && Launcher::SetPair(home + "/fulldex-3ds-selected.txt", title->code, path);
+#ifdef SSR_3DS_PREPARE_EXPERIMENTAL
+                            if (saved && games[selected].code == "EK2A") {
+                                const std::string root = home + "/3ds-prepared";
+                                mkdir(root.c_str(), 0777);
+                                FullDex3ds::PrepareRequest request;
+                                request.romPath = path;
+                                request.newDirectory = root + "/pokemon-y-" + std::to_string((unsigned long long)armGetSystemTick());
+                                request.titleId = 0x0004000000055e00ull;
+                                // CRC32 of cpu.h in Toronja Loader v0.2.1; keep in sync with the
+                                // separately built playback runtime NRO.
+                                request.interfaceHash = 0x84938030u;
+                                request.threads = 2;
+                                request.progress = &prepareProgress;
+                                prepareError.clear(); prepareProgress.store(0); prepareState.store(1);
+                                try {
+                                    prepareThread = std::thread([&, request] {
+                                        std::string error;
+                                        const bool ok = FullDex3ds::PrepareCartridge(request, error);
+                                        prepareError = error;
+                                        prepareState.store(ok ? 2 : 3);
+                                    });
+                                } catch (const std::exception& e) {
+                                    prepareError = e.what();
+                                    prepareState.store(3);
+                                }
+                                F.dialog = 23; F.drow = 0;
+                                F.dTitle = "Preparing Pokemon Y";
+                                F.dMsg = "Starting preparation in FullDex. Keep the console powered on.";
+                                F.dItems = { "Preparing..." }; F.dPaths = { "#wait" };
+                            } else
+#endif
+                            {
+                            F.dialog = 12; F.drow = 0;
+                            F.dTitle = saved ? "3DS File Selected" : "Could Not Select File";
+                            F.dMsg = saved ? "The file is remembered. On-device preparation is currently available for Pokemon Y only; the ROM and saves were not changed."
+                                : !matches ? "Choose an unencrypted .3ds dump matching this game. The file was not changed."
+                                : "Could not save the selection. The file was not changed.";
+                            F.dItems = { "OK" }; F.dPaths = { "#close" };
+                            }
+                        }
+                    }
+#endif
                     else if (F.dialog == 15) { const std::string pick = F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : std::string("#close"); if (Launcher::ThemePick(pick) != 1) closeDialog(); } // (a theme: Apply, Delete)
                     else if (F.dialog >= 10 && F.dialog <= 12) { const bool yes = F.dialog == 11 && F.drow == 0; closeDialog(); if (yes) quitList = true; } // (the beer message: its code is scanned; Quit Fulldex?: Quit)
                     else if (F.dialog == 17 || F.dialog == 18) Launcher::SavesPick(F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : std::string("#close")); // (Manage Saves' dialogs)
@@ -1017,7 +1317,14 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                     if (aDown && valid)
                     {
                         if (games[selected].known && !games[selected].comingSoon) { F.popup = 0; note.clear(); }
-                        else note = games[selected].comingSoon ? games[selected].name + (games[selected].addRom ? ": ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER" : ": COMING SOON") : "THIS GAME IS NOT ONE THAT THIS PLAYS";
+                        else {
+#ifdef __SWITCH2__
+                            if (games[selected].platform == Launcher::N3DS && games[selected].addRom) {
+                                threeDsFolder = "sdmc:"; threeDsPage = 0; threeDsBrowse(games[selected]);
+                            } else
+#endif
+                            note = games[selected].comingSoon ? games[selected].name + (games[selected].addRom ? ": ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER" : ": COMING SOON") : "THIS GAME IS NOT ONE THAT THIS PLAYS";
+                        }
                     }
                 }
                 if (down & HidNpadButton_Plus) quitList = true;
@@ -1040,6 +1347,13 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
             }
             if (play && selected >= 0 && selected < (int)games.size() && games[selected].needsSetup)
             {
+#ifdef __SWITCH2__
+                if (games[selected].platform == Launcher::N3DS) {
+                    threeDsFolder = "sdmc:"; threeDsPage = 0; threeDsBrowse(games[selected]);
+                    play = false;
+                } else
+#endif
+                {
                 // (A 3DS dump the Switch cannot build: how to set it up on a Windows PC.)
                 Launcher::GlassFocus& SF = Launcher::Focus();
                 const std::string nm = N3ds::SetupName(games[selected].name);
@@ -1048,6 +1362,7 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                 SF.dMsg = N3ds::SetupHowTo(nm);
                 SF.dItems = { "OK" }; SF.dPaths = { "#close" };
                 play = false;
+                }
             }
             if (play && selected >= 0 && selected < (int)games.size())
             {
@@ -1259,6 +1574,9 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
             framebufferEnd(&fb);
         }
     }
+#ifdef SSR_3DS_PREPARE_EXPERIMENTAL
+    if (prepareThread.joinable()) prepareThread.join();
+#endif
     ExitTrace("the list's screen closed");
     framebufferClose(&fb);
     // (The chosen game handed back as its place in gamesIn: the list shown may be in another order.)
@@ -1415,11 +1733,18 @@ std::vector<Launcher::Game> FindGames(const std::string& dir, bool& ownFolder)
     Launcher::AdoptHackSaves(games, SavePathFor);
     // Omega Ruby and Alpha Sapphire: the FullDex Builder's folders in /switch (n3ds.h).
     N3ds::AddSwitch(games);
+#if defined(__SWITCH2__) && defined(SSR_3DS_PREPARE_EXPERIMENTAL)
+    N3ds::AddPreparedSwitch2(dir, games);
+#endif
     // (A dump of one with no folder in /switch yet: listed, to be set up on a PC.)
     N3ds::AddSwitchDumps({ dir, dir + "/roms" }, games);
     // (Their saves: a copy beside the game's folder kept the same as the game's own, n3ds.h.)
     for (Launcher::Game& g : games)
-        if (g.platform == Launcher::N3DS && !g.needsSetup)
+        if (g.platform == Launcher::N3DS && !g.needsSetup
+#if defined(__SWITCH2__) && defined(SSR_3DS_PREPARE_EXPERIMENTAL)
+            && !N3ds::IsPreparedManifest(g)
+#endif
+            )
         {
             g.saveName = N3ds::SaveName(g.code);
             N3ds::SyncSave(g, SavePath(g));
@@ -1572,6 +1897,23 @@ static bool StartNativeDs(const Launcher::Game& g, const std::string& nro)
 // (FULLDEX_RETURN), so that quitting the game from its menu brings the list back.
 static bool Start3ds(const Launcher::Game& g)
 {
+#if defined(__SWITCH2__) && defined(SSR_3DS_PREPARE_EXPERIMENTAL)
+    if (N3ds::IsPreparedManifest(g)) {
+        const std::string player = N3ds::PreparedPlayer();
+        if (!envHasNextLoad() || !N3ds::IsFile(player) || g.folder.find('"') != std::string::npos ||
+            g_self.find('"') != std::string::npos) {
+            fprintf(stderr, "[3ds] prepared player missing or invalid launch path\n");
+            return true;
+        }
+        const std::string args = "\"" + player + "\" --fulldex-prepared \"" + g.folder + "\"" +
+            (g_self.empty() ? std::string() : " --return \"" + g_self + "\"");
+        const Result rc = envSetNextLoad(player.c_str(), args.c_str());
+        fprintf(stderr, "[3ds] prepared playback handoff: %s (0x%x)\n", args.c_str(), (unsigned)rc);
+        if (R_FAILED(rc)) return true;
+        Achievements::ShutdownNetwork();
+        return false;
+    }
+#endif
     N3ds::SyncSave(g, SavePath(g), true); // (a save brought in since the list was made, into the game; a backup)
     if (!envHasNextLoad())
     {
@@ -1833,6 +2175,10 @@ bool Start(int& argc, char**& argv)
         const std::string cfgAt = SettingsPath(dir);
         CloudAuto::Start(cfgAt.substr(0, cfgAt.find_last_of('/')), Launcher::HubSavePath(game)); // (the save the game reads: its saves folder)
         const u64 gbaStart = armGetSystemTick();
+#ifdef __SWITCH2__
+        // Keep the Switch 2 GBA core away from the SDL audio thread.
+        MoveMainThread();
+#endif
         GbaRa::Play(game.rom, o, SettingsPath(dir));
         PlayTime::Add(cfgAt.substr(0, cfgAt.find_last_of('/')), (long long)(armTicksToNs(armGetSystemTick() - gbaStart) / 1000000000ULL));
         CloudAuto::Saved();

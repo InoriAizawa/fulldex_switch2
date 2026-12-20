@@ -19,7 +19,9 @@ guide see [`README.md`](../README.md); the rules every change follows are at the
 | `tools/pc/` | PC/Steam Deck build and packaging |
 | `tools/android/` | Android build and packaging |
 | `tools/apple/`, `tools/mac/`, `tools/ios/` | Apple helpers, Mac app, iOS build |
-| `tools/switch/` | Switch packaging |
+| `tools/switch/` | Shared Switch build helpers and release packaging |
+| `tools/switch1/`, `tools/switch2/` | Switch 1 and Switch 2 all-games build entry points |
+| `third_party/fulldex-3ds/` | FullDex 3DS translator adapter (EUPL-1.2, from Toronja Loader v0.2.1) |
 | `tools/soulsilver/`, `tools/bw1/`, `tools/bw2/`, `tools/platinum/`, `tools/regions/` | Per-game tables and addresses |
 | `tools/localisation/` | Translation and font generators |
 | `tools/updater/` | Release checksums and binary build IDs |
@@ -38,7 +40,13 @@ headers, libpng, zlib.
 - Linux ARM64: `g++-aarch64-linux-gnu`, `patchelf`
 - Android: Android SDK with `build-tools;34.0.0`, `platforms;android-34`,
   `ndk;27.2.12479018`, JDK 17, `python3-pil`
-- GBA: the patched mGBA and wide patches (see below)
+- GBA: the patched mGBA and wide patches (see below); the Switch scripts fetch these
+  automatically
+- Switch 1: devkitPro with `switch-dev`, `switch-sdl2`, `switch-curl`, `switch-zlib` and
+  the EGL/Mesa portlibs (Docker fallback exists for single-game builds, not the all-games build)
+- Switch 2: the ouncebrew Switch 2 devkit installed into devkitPro (`libounce`, `kaiHEN`,
+  Switch 2 portlibs/OunceVK), plus a separately built Switch 2 **drako3d** library/headers and
+  **uam2** shader compiler; see [Switch 2 build](#switch-2-build)
 
 On immutable systems (SteamOS, Bazzite, Silverblue) build inside a Ubuntu 24.04 container or
 distrobox rather than modifying the host.
@@ -238,15 +246,85 @@ build writes `build-ios-dist/pokemon-ds-wide-ios.ipa` (unsigned, for sideloading
 `tools/apple/fetch_gba.sh` prepares the GBA work folder on Apple hosts. CI runs the compile
 checks; see `.github/workflows/mac.yml` and `ios.yml`.
 
-## Switch build
+## Switch 1 build
+
+The ROM-free all-games Switch 1 release is built with its own entry point:
 
 ```bash
-tools/switch/build.sh "<your SoulSilver US.nds>"   # one game; output contains game code
+bash tools/switch1/build.sh
 ```
 
-The all-games Switch download is built with `tools/switch/build_game.sh` (see the header of
-that script). The fast build (`SSR_SWITCH_JIT=1`) uses table-only generation; the full build
-compiles the game's recompiled code.
+Prerequisites: Linux or WSL2, Git, CMake, Ninja, Python 3 with Pillow, and devkitPro with
+Switch 1 development (`switch-dev`, `switch-sdl2`, `switch-curl`, `switch-zlib` and the
+EGL/Mesa portlibs). It uses the toolchain at `$DEVKITPRO/cmake/Switch.cmake` (normally
+`/opt/devkitpro`). The first run fetches the pinned mGBA checkout into
+`build-gba-work/mgba` (or `$GBAW_WORK`), applies `gba/patches/mgba-wide.patch`, and copies
+`gba/wide-patches/` into `build/patches/`.
+
+- Build directory: `build-switch-all/`
+- Outputs: `dist-switch1/pokemon-ds-wide-all-switch.zip` (the release download for
+  `/switch/pokemon-ds-wide/`), `dist-switch1/Pokemon Fulldex v<version>.nro`, and
+  `SHA256SUMS`.
+- No game ROM is read: the game tables contain addresses only and no game or artwork files
+  are packaged. The Switch 1 HOME Menu forwarder is built into the NRO's romfs.
+- Optional environment: `SSR_POKEMON_HUB` (default `ON`), `SSR_GBA_DIR` (default `gba`),
+  `GBAW_WORK`, `SSR_JOBS` (default `5`), `SSR_SWITCH_ICON_ALL`/`SSR_SWITCH_ICON`.
+- The version comes from `frontend/version.h`.
+
+For single-game development, `tools/switch/build.sh "<your SoulSilver US.nds>"` and
+`tools/switch/build_game.sh` still build one game at a time (fast build:
+`SSR_SWITCH_JIT=1` with table-only generation; full build compiles recompiled game code).
+Those outputs contain game code and must not be published. Shared scripts live in
+`tools/switch/`; the Switch 1 wrapper is `tools/switch1/build.sh` and its notes are in
+[`tools/switch1/README.md`](../tools/switch1/README.md).
+
+## Switch 2 build
+
+The ROM-free all-games Switch 2 release has a separate entry point and toolchain:
+
+```bash
+export DEVKITPRO=/opt/devkitpro
+export SSR_UAM=/path/to/uam2
+export SSR_DEKO3D_LIB=/path/to/libdrako3d.a
+export SSR_DRAKO_INCLUDE=/path/to/drako3d/include
+bash tools/switch2/build.sh
+```
+
+Required environment and prerequisites:
+
+- `DEVKITPRO` with the ouncebrew Switch 2 devkit installed: `libounce/cmake/Switch2.cmake`,
+  `libounce` libraries, `kaiHEN`, and the Switch 2 portlibs (`portlibs/switch2`, OunceVK),
+  plus the shared Switch portlibs (`portlibs/switch`: SDL2, libcurl, zlib). There is no
+  Docker fallback for Switch 2.
+- `SSR_UAM`: the `uam2` shader compiler executable (or a wrapper that runs it).
+- `SSR_DEKO3D_LIB`: the Switch 2 `libdrako3d.a` library.
+- `SSR_DRAKO_INCLUDE`: the folder containing `drako3d.h`.
+- drako3d is built separately from <https://github.com/ouncebrew/drako3d> with its Switch 2
+  toolchain, and uam2 from <https://github.com/ouncebrew/uam2>.
+- Linux, Git, CMake, Ninja, and Python 3 with Pillow. The first run fetches the pinned mGBA
+  checkout into `build-gba-work/mgba` (or `$GBAW_WORK`) and applies its patches.
+
+`tools/switch2/build.sh` sets `SSR_SWITCH2=1` and calls
+`tools/switch/build_switch2_all.sh`. It uses a separate build directory so it never mixes
+Switch 1 and Switch 2 objects.
+
+- Build directory: `build-switch2-all/`
+- Outputs: `dist-switch2/pokemon-ds-wide-all-switch2.zip` (the Switch 2 release download),
+  `dist-switch2/Pokemon Fulldex v<version>.nro`,
+  `dist-switch2/Pokemon Fulldex v<version>.nso`, and `SHA256SUMS`.
+- Enabled by default for this all-games build: `SSR_POKEMON_HUB=ON`, the built-in GBA
+  player, and `SSR_3DS_TRANSLATOR=ON`. The translator is used by FullDex's on-device 3DS
+  preparation for Pokemon Y (`frontend/three_ds_*` and `third_party/fulldex-3ds/`).
+  Prepared data goes under `<FullDex folder>/3ds-prepared/`, and playback is handed to the
+  separate playback-only NRO at
+  `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`, built from the Toronja Loader v0.2.1
+  based runtime (not built by this repository; the system has no HOME Menu forwarder on
+  Switch 2).
+- Packaging needs drako3d's `LICENSE`: set `SSR_DRAKO3D_LICENSE`, or have it at
+  `$SSR_DRAKO_INCLUDE/../LICENSE` or `../drako3d/LICENSE` beside the repository.
+- Optional environment: `SSR_JOBS` (default `5`), `SSR_POKEMON_HUB=OFF`,
+  `SSR_GBA_DIR` (default `gba`), `GBAW_WORK`, `SSR_3DS_TRANSLATOR=OFF`. Notes:
+  [`tools/switch2/README.md`](../tools/switch2/README.md).
 
 ## Tests
 
@@ -310,6 +388,13 @@ release APK's `lib/arm64-v8a/libmain.so` or supply your own: never commit them.
   program runs its `--prepare` step once from the player's dump and then launches it. On
   Windows, `tools/pc/usum-addon` is an `SDL2.dll` in front of that program's own for Ultra Sun
   and Ultra Moon's one-screen layout (its `README.txt` has how it works and how it is built).
+  On Switch 2 the all-games build also includes the in-process translator (`third_party/fulldex-3ds`,
+  EUPL-1.2, from Toronja Loader v0.2.1) for on-device Pokemon Y preparation; playback uses the
+  separate `fulldex-3ds-player.nro` runtime, and the original `.3ds` dump remains required for RomFS.
+- `frontend/steamgrid_*.h` and `frontend/square_art.h` implement the optional SteamGridDB
+  artwork browser (user-supplied key stored beside FullDex, HTTPS requests without redirect
+  forwarding, cached local art, and the non-square Fit/Crop prompt). No credentials or
+  downloaded Nintendo artwork are committed.
 
 ## Coding notes
 
@@ -351,7 +436,8 @@ Apple):
 - `pokemon-ds-wide-pc-macos-arm64.zip`, `pokemon-ds-wide-pc-macos-x86_64.zip`
 - `pokemon-ds-wide-android.apk`
 - `pokemon-ds-wide-ios.ipa`
-- `pokemon-ds-wide-all-switch.zip`
+- `pokemon-ds-wide-all-switch.zip` (Switch 1, `tools/switch1/build.sh`)
+- `pokemon-ds-wide-all-switch2.zip` (Switch 2, `tools/switch2/build.sh`)
 
 `tools/updater/write_checksums.py` writes `SHA256SUMS.txt` next to the PC assets, with a
 `# fulldex-build <asset> <epoch>` line for each binary so an unchanged asset keeps its build
@@ -382,7 +468,14 @@ when GBA is built in, `LICENSE-SDL2.txt` for the shipped SDL2, and the font lice
 - **Build says the ROM is not SoulSilver**: the header at offset 12 must be `IPGE`.
 - **Two builds fight over `index.lock`**: only run one `build_all.sh` at a time.
 - **GBA silently missing**: `SSR_GBA_DIR` was empty or the mGBA work folder was not at
-  `$HOME/pokemon-gba-wide` (or `GBAW_WORK`).
+  `$HOME/pokemon-gba-wide` (or `GBAW_WORK`); the Switch scripts default to
+  `build-gba-work/` and fetch mGBA automatically.
+- **Switch 2 build cannot find uam2 or drako3d**: set `SSR_UAM`, `SSR_DEKO3D_LIB` and
+  `SSR_DRAKO_INCLUDE`; see [Switch 2 build](#switch-2-build).
+- **Two Switch builds mix objects**: keep `build-switch-all/` (Switch 1) and
+  `build-switch2-all/` (Switch 2) separate; never configure one directory with both toolchains.
+- **Switch 2 packaging cannot find drako3d LICENSE**: set `SSR_DRAKO3D_LICENSE` or place the
+  drako3d checkout beside FullDex.
 - **`/dev/fuse` errors when making the AppImage**: the script sets
   `APPIMAGE_EXTRACT_AND_RUN=1`; if it persists, install AppImage's `appimagetool` on the
   host or run outside the sandbox.
@@ -402,15 +495,18 @@ Two build paths exist and must not be confused:
   pokeheartgold decompilation, build one game from the player's ROM, generate recompiled
   C++ and compile it. The result contains game code and stays local.
 - `tools/pc/build_all.sh`, `tools/android/build_all.sh`, `tools/mac/build_all.sh`,
-  `tools/ios/build_all.sh`: the all-games programs. The SoulSilver ROM is read only for
-  table addresses; the downloads contain no game code. These are what releases ship.
+  `tools/ios/build_all.sh`, `tools/switch1/build.sh`, `tools/switch2/build.sh`: the
+  all-games programs. The SoulSilver ROM is read only for table addresses (and the Switch
+  all-games build needs no ROM at all); the downloads contain no game code. These are what
+  releases ship. Switch 1 and Switch 2 have separate entry points and use separate build
+  directories.
 
 ### Hard rules
 
 - **Never commit** ROMs, saves, save states, the Google sign-in client
   (`fulldex-google-client.txt`, `~/.config/pokemon-ds-wide/fulldex-google-client.txt`),
-  signing keys, or Nintendo artwork (`gba/art/`). `.gitignore` covers these; run
-  `git status --short` before every commit.
+  the SteamGridDB API key (`steamgriddb.key`), signing keys, or Nintendo artwork
+  (`gba/art/`). `.gitignore` covers these; run `git status --short` before every commit.
 - **Never put game data or generated game code in the repo or CI.** CI fixtures are
   synthetic (`tests/native_smoke.py`); no workflow is given a ROM.
 - **Never print, copy or commit credentials.** Refer to credential files by path only.
@@ -435,6 +531,10 @@ python3 tests/native_smoke.py --build-dir /tmp/ssrecomp-smoke
 # Generated translation headers must match localisation/*.json
 python3 tools/localisation/generate_translations.py --check
 python3 tools/localisation/generate_guide_translations.py --check
+
+# Switch 1 / Switch 2 ROM-free all-games builds
+tools/switch1/build.sh
+SSR_UAM=... SSR_DEKO3D_LIB=... SSR_DRAKO_INCLUDE=... tools/switch2/build.sh
 
 # PC all-games (one of windows | linux | linux-arm64 | both)
 tools/pc/build_all.sh linux "<path-to-soulsilver-us.nds>"

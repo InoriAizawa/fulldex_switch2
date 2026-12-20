@@ -1,4 +1,5 @@
-POKEMON FULLDEX ON THE NINTENDO SWITCH: HOW TO SET IT UP
+POKEMON FULLDEX ON THE NINTENDO SWITCH (SWITCH 1): HOW TO SET IT UP
+(For Switch 2 see HOW-TO-SWITCH2.txt and pokemon-ds-wide-all-switch2.zip.)
 
 What you need: a Switch that runs homebrew (Atmosphere), and your own ROMs.
 

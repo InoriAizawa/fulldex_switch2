@@ -315,6 +315,8 @@ const char* AssetName()
     return "pokemon-ds-wide-pc-macos-x86_64.zip";
 #elif defined(_WIN32)
     return "pokemon-ds-wide-pc-windows-x86_64.zip";
+#elif defined(__SWITCH2__)
+    return "pokemon-ds-wide-all-switch2.zip";
 #elif defined(__SWITCH__)
     return "pokemon-ds-wide-all-switch.zip";
 #elif defined(__linux__) && !defined(__ANDROID__)

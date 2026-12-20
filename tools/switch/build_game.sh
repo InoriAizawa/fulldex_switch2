@@ -51,6 +51,10 @@ cd "$HERE"
 GAME="${1:-}"
 ROM="${2:-}"
 IMAGE=devkitpro/devkita64
+# SSR_SWITCH2=1: Nintendo Switch 2 (libounce devkit: Switch2.cmake, drako3d/uam2,
+# -lkaihen JIT provider) instead of Switch 1. Exported so the per-game build
+# scripts below inherit it.
+export SSR_SWITCH2="${SSR_SWITCH2:-0}"
 # The decompilation versions the function names come from (only their symbol files are fetched).
 BW2_DECOMP=https://github.com/fuddlesworth/pokebw2.git
 BW2_COMMIT=753b3fd97683fc619bb98b52e7276afac3d5e32f
@@ -71,7 +75,9 @@ case "$GAME" in
     bw|hgss|all|platinum) FOLDER=; NRO= ;;
     *) fail "which game? tools/switch/build_game.sh soulsilver|hgss|all|black2|white2|black|white your-rom.nds (or bw or platinum, no ROM)" ;;
 esac
-if [ "$GAME" != bw ] && [ "$GAME" != platinum ]; then
+if [[ "$GAME" == all && -z "$ROM" ]]; then
+    say "Using layout addresses only for the ROM-free all-games build"
+elif [ "$GAME" != bw ] && [ "$GAME" != platinum ]; then
     [ -n "$ROM" ] || fail "give your ROM: tools/switch/build_game.sh $GAME your-rom.nds"
     [ -f "$ROM" ] || fail "no such file: $ROM"
     ROM="$(cd "$(dirname "$ROM")" && pwd)/$(basename "$ROM")"
@@ -83,7 +89,16 @@ done
 # The toolchain: devkitPro installed here, or else its Docker image.
 DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
 DOCKER=""
-if [ -f "$DEVKITPRO/cmake/Switch.cmake" ] && [ -f "$DEVKITPRO/portlibs/switch/lib/libSDL2.a" ]; then
+if [ "$SSR_SWITCH2" = 1 ]; then
+    # Switch 2 needs libounce installed in the devkitPro tree (ouncebrew/ounce-devkit);
+    # devkitPro's Docker image has no Switch 2 support, so there is no fallback here.
+    if [ -f "$DEVKITPRO/libounce/cmake/Switch2.cmake" ] && [ -f "$DEVKITPRO/portlibs/switch2/bin/aarch64-none-elf-pkg-config" ] && [ -f "$DEVKITPRO/portlibs/switch/lib/libSDL2.a" ]; then
+        export DEVKITPRO
+        export PATH="$DEVKITPRO/tools/bin:$PATH"
+    else
+        fail "the Switch 2 devkit (libounce) is not in $DEVKITPRO. Install ouncebrew/ounce-devkit into devkitPro first"
+    fi
+elif [ -f "$DEVKITPRO/cmake/Switch.cmake" ] && [ -f "$DEVKITPRO/portlibs/switch/lib/libSDL2.a" ]; then
     export DEVKITPRO
     export PATH="$DEVKITPRO/tools/bin:$PATH"
 elif command -v docker >/dev/null 2>&1; then
@@ -110,13 +125,16 @@ build() {
 fetch_symbols() { # dir url commit paths...
     local dir="$1" url="$2" commit="$3"
     shift 3
-    if [ ! -d "$dir/.git" ]; then
+    if [ -d "$dir/.git" ]; then
+        [ -z "$(git -C "$dir" status --porcelain)" ] || fail "$dir has local changes; preserve them before updating its symbol checkout"
+        if [ "$(git -C "$dir" rev-parse HEAD)" = "$commit" ]; then return; fi
+    else
         git init -q "$dir"
         git -C "$dir" remote add origin "$url"
     fi
     git -C "$dir" sparse-checkout set --no-cone "$@"
     git -C "$dir" fetch -q --depth 1 --filter=blob:none origin "$commit"
-    git -C "$dir" checkout -q --force FETCH_HEAD
+    git -C "$dir" checkout -q --detach FETCH_HEAD
 }
 
 # The Black games' function tables, made without a ROM (the program reads the few bytes the tables
@@ -143,6 +161,12 @@ all)
     # the SoulSilver ROM as for hgss) and the Black games' function tables in its romfs (as for bw).
     # It shows the list of the player's games when it starts (frontend/launcher.h).
     BUILD=build-switch-all
+    if [ "$SSR_SWITCH2" = 1 ]; then BUILD=build-switch2-all; fi
+    if [ -z "$ROM" ]; then
+        python3 tools/recomp.py --addresses-only --layout layouts/soulsilver-us.json melonDS/src "$BUILD/layout"
+        python3 tools/apps.py --layout layouts/soulsilver-us.json "$BUILD/layout"
+        python3 tools/soulsilver/tables_only.py "$BUILD/layout" build-gen-tables
+    else
     [ "$(dd if="$ROM" bs=1 skip=12 count=4 2>/dev/null)" = IPGE ] ||
         fail "$ROM is not Pokemon SoulSilver (US, game code IPGE): the tables are made from it"
     if [ ! -f gen/sources.cmake ]; then
@@ -151,6 +175,7 @@ all)
         python3 tools/apps.py --layout layouts/soulsilver-us.json gen
     fi
     python3 tools/soulsilver/tables_only.py gen build-gen-tables
+    fi
     ROMFS="$HERE/$BUILD/romfs"
     bw_tables "$ROMFS"
     cp tools/platinum/CPUE.txt "$ROMFS/funcs/CPUE.txt"
@@ -159,9 +184,16 @@ all)
     cp tools/regions/*.txt "$ROMFS/funcs/"
     python3 tools/regions/package_profiles.py --funcs "$ROMFS/funcs" --portable "$HERE/build-gen-tables/rc_portable.cpp"
     # The HOME Menu entries' program (HOME MENU ICONS in the list's settings: frontend/switch_forwarder.cpp).
-    say "The HOME Menu icons' loader (tools/switch/forwarder)"
-    build bash tools/switch/build_forwarder.sh "$HERE/$BUILD/forwarder-build" "$ROMFS/forwarder"
-    [ -s "$ROMFS/forwarder/main" ] && [ -s "$ROMFS/forwarder/main.npdm" ] || fail "the HOME Menu icons' loader was not made"
+    if [ "$SSR_SWITCH2" = 1 ]; then
+        # The forwarder is a Switch 1 program (elf2nso + npdm); kaiHEN has no equivalent
+        # yet, and the settings action reports the missing loader instead of crashing.
+        say "Switch 2: HOME Menu forwarder skipped"
+        [ ! -e "$ROMFS/forwarder" ] || fail "Switch 2 ROMFS contains a Switch 1 forwarder; use a clean, separate build directory"
+    else
+        say "The HOME Menu icons' loader (tools/switch/forwarder)"
+        build bash tools/switch/build_forwarder.sh "$HERE/$BUILD/forwarder-build" "$ROMFS/forwarder"
+        [ -s "$ROMFS/forwarder/main" ] && [ -s "$ROMFS/forwarder/main.npdm" ] || fail "the HOME Menu icons' loader was not made"
+    fi
     # The list's box art built in (SSR_PC_ART: a folder of your own, IREO.jpg ..., as for the PC
     # download), copied beside the build so that the build (in Docker too) can see it.
     ART=""
@@ -174,7 +206,6 @@ all)
         say "Pictures for the game list: $SSR_PC_ART"
     fi
     icon="${SSR_SWITCH_ICON_ALL:-${SSR_SWITCH_ICON:-}}"
-    rm -f "$BUILD/icon.jpg"
     [ -n "$icon" ] && install -D -m 644 "$icon" "$BUILD/icon.jpg"
     # GBA games too (SSR_GBA_DIR: Pokemon GBA Widescreen's folder, after its setup.sh): with
     # devkitPro installed or unpacked (DEVKITPRO), not its Docker image, which sees only this folder.
@@ -186,55 +217,14 @@ all)
         say "GBA games too: $SSR_GBA_DIR"
     fi
     say "Compiling for the Switch"
+    title="Pokemon Fulldex"
     build SSR_SWITCH_JIT=1 SSR_SWITCH_GEN="$HERE/build-gen-tables" SSR_SWITCH_BUILD="$BUILD" \
-        SSR_SWITCH_ROMFS="$ROMFS" SSR_ALL_GAMES=ON SSR_PC_ART="$ART" SSR_NRO_TITLE="Pokémon Fulldex" bash tools/switch/build.sh
-    mkdir -p build-sd/switch/pokemon-ds-wide/roms
-    cp "$BUILD/ssrecomp.nro" build-sd/switch/pokemon-ds-wide/pokemon-ds-wide.nro
-    # The licences: this program's (GPL-3) and, with the GBA games built in, mGBA's (MPL-2.0).
-    cp LICENSE build-sd/switch/pokemon-ds-wide/LICENSE.txt
-    cp LICENSE-Noto.txt build-sd/switch/pokemon-ds-wide/LICENSE-Noto.txt
-    cp frontend/fonts/FONT-LICENSES.txt build-sd/switch/pokemon-ds-wide/FONT-LICENSES.txt
-    cp "$HERE/docs/howto/HOW-TO-SWITCH.txt" build-sd/switch/pokemon-ds-wide/HOW-TO.txt  # (how to set it up, in the zip)
-    LICENCES="switch/pokemon-ds-wide/LICENSE.txt switch/pokemon-ds-wide/LICENSE-Noto.txt switch/pokemon-ds-wide/FONT-LICENSES.txt switch/pokemon-ds-wide/HOW-TO.txt"
-    GBA_WORK="${GBAW_WORK:-$HOME/pokemon-gba-wide}"
-    if [ -n "${SSR_GBA_DIR:-}" ]; then
-        [ -f "$GBA_WORK/mgba/LICENSE" ] || fail "no mGBA in $GBA_WORK (Pokemon GBA Widescreen's setup.sh makes it; GBAW_WORK if elsewhere)"
-        cp "$GBA_WORK/mgba/LICENSE" build-sd/switch/pokemon-ds-wide/LICENSE-mGBA.txt
-        LICENCES="$LICENCES switch/pokemon-ds-wide/LICENSE-mGBA.txt"
-    else
-        rm -f build-sd/switch/pokemon-ds-wide/LICENSE-mGBA.txt
+        SSR_SWITCH_ROMFS="$ROMFS" SSR_ALL_GAMES=ON SSR_PC_ART="$ART" SSR_NRO_TITLE="$title" bash tools/switch/build.sh
+    if [ "$SSR_SWITCH2" = 1 ]; then
+        python3 tools/switch/package_switch2.py
+        exit 0
     fi
-    ZIP=pokemon-ds-wide-all-switch.zip
-    rm -f "build-sd/$ZIP"
-    # The program, its licences and an empty roms folder, so that it is plain where the ROMs go.
-    (cd build-sd && python3 -c "
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
-    z.write('switch/pokemon-ds-wide/pokemon-ds-wide.nro')
-    for f in sys.argv[2:]: z.write(f)
-    d = zipfile.ZipInfo('switch/pokemon-ds-wide/roms/')
-    d.external_attr = (0o40755 << 16) | 0x10  # a folder, for Unix and Windows unzippers
-    z.writestr(d, '')
-" "$ZIP" $LICENCES)
-    # (Only the program and its licences: no ROM, save, save state or generated code.)
-    python3 -c "
-import sys, zipfile
-names = zipfile.ZipFile(sys.argv[1]).namelist()
-want = ['switch/pokemon-ds-wide/pokemon-ds-wide.nro'] + sys.argv[2:] + ['switch/pokemon-ds-wide/roms/']
-if names != want: sys.exit('unexpected files in the zip: %s' % names)
-print('zip holds:', ', '.join(names))
-" "build-sd/$ZIP" $LICENCES
-    python3 tools/updater/write_checksums.py build-sd --build "$ZIP=$BUILD/fulldex-build-id.txt"
-    say "Done: $HERE/build-sd/$ZIP"
-    ls -l build-sd/switch/pokemon-ds-wide "build-sd/$ZIP"
-    cat <<EOF
-
-Copy build-sd/switch to the root of the SD card, then your ROMs into /switch/pokemon-ds-wide/roms/ (any
-names; English Black, White, Black 2, White 2; SoulSilver and HeartGold US$([ -n "${SSR_GBA_DIR:-}" ] && printf '; the GBA games, Emerald,\nFireRed, LeafGreen and Ultra Violet, there or in a GBA folder in it')). Its list also shows
-the games in the other folders of /switch (the one-game downloads), each with the save in its folder.
-On the Switch, hold R while starting any game and choose Pokémon Fulldex.
-The zip holds only the program, ready to share: nothing of the games.
-EOF
+    python3 tools/switch/package_switch1.py
     exit 0
     ;;
 soulsilver)

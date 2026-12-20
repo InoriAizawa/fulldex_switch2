@@ -17,6 +17,9 @@
 #include <mutex>
 #include <thread>
 #include "OpenGLSupport.h"
+#ifdef __SWITCH2__
+#include "SsrThreads.h"
+#endif
 #ifdef __ANDROID__
 #include <sched.h>
 #include <unistd.h>
@@ -393,21 +396,64 @@ private:
         FreeTargets();
         W = w;
         H = h;
+#ifdef __SWITCH2__
+        {
+            static bool loggedVersion = false;
+            if (!loggedVersion)
+            {
+                loggedVersion = true;
+                const char* ver = (const char*)glGetString(GL_VERSION);
+                const char* ren = (const char*)glGetString(GL_RENDERER);
+                fprintf(stderr, "[widegpu-diag] GL_VERSION=%s RENDERER=%s\n", ver ? ver : "(null)", ren ? ren : "(null)");
+            }
+            fprintf(stderr, "[widegpu-diag] MakeTargets %dx%d errAtEntry=0x%x\n", w, h, glGetError());
+        }
+#endif
         ColorTex = Texture(GL_RGBA8, w, h);
         AttrTex = Texture(GL_RG32UI, w, h);
         FinalTex = Texture(GL_RGBA8, w, h);
         glGenRenderbuffers(1, &DepthRB);
         glBindRenderbuffer(GL_RENDERBUFFER, DepthRB);
+#ifdef __SWITCH2__
+        // OunceVK/Zink (OpenGL ES): DEPTH32F_STENCIL8 is desktop-GL only and leaves the
+        // framebuffer incomplete there; depth24/stencil8 is core ES and plenty for DS 3D.
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
+#else
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH32F_STENCIL8, w, h);
+#endif
         glGenFramebuffers(1, &MainFBO);
         glBindFramebuffer(GL_FRAMEBUFFER, MainFBO);
+#ifdef __SWITCH2__
+        { GLint bound = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+          fprintf(stderr, "[widegpu-diag] MainFBO=%u bound=%d err=0x%x\n", MainFBO, bound, glGetError()); }
+#endif
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ColorTex, 0);
+#ifdef __SWITCH2__
+        fprintf(stderr, "[widegpu-diag] %dx%d after color0: status=0x%x err=0x%x\n", w, h,
+                glCheckFramebufferStatus(GL_FRAMEBUFFER), glGetError());
+#endif
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, AttrTex, 0);
+#ifdef __SWITCH2__
+        fprintf(stderr, "[widegpu-diag] after attr(RG32UI): status=0x%x err=0x%x\n",
+                glCheckFramebufferStatus(GL_FRAMEBUFFER), glGetError());
+#endif
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, DepthRB);
+#ifdef __SWITCH2__
+        fprintf(stderr, "[widegpu-diag] after depth: status=0x%x err=0x%x\n",
+                glCheckFramebufferStatus(GL_FRAMEBUFFER), glGetError());
+#endif
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fprintf(stderr, "[widegpu] main framebuffer incomplete\n");
         glGenFramebuffers(1, &FinalFBO);
         glBindFramebuffer(GL_FRAMEBUFFER, FinalFBO);
+#ifdef __SWITCH2__
+        { GLint bound = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+          fprintf(stderr, "[widegpu-diag] FinalFBO=%u bound=%d err=0x%x\n", FinalFBO, bound, glGetError()); }
+#endif
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, FinalTex, 0);
+#ifdef __SWITCH2__
+        fprintf(stderr, "[widegpu-diag] final after color0: status=0x%x err=0x%x\n",
+                glCheckFramebufferStatus(GL_FRAMEBUFFER), glGetError());
+#endif
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fprintf(stderr, "[widegpu] final framebuffer incomplete\n");
         glBindBuffer(GL_PIXEL_PACK_BUFFER, ReadPBO);
         glBufferData(GL_PIXEL_PACK_BUFFER, (size_t)w * h * 4, nullptr, GL_STREAM_READ);
@@ -556,6 +602,11 @@ public:
 private:
     void Run()
     {
+#ifdef __SWITCH2__
+        // A widescreen drawing thread: cores 1/2, at the default helper priority, so it
+        // does not compete with the emulation on core 0.
+        SsrHelperThreadStart(1);
+#endif
 #ifdef __ANDROID__
         KeepOffSmallCores();
 #endif

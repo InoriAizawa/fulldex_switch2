@@ -1,6 +1,15 @@
 # Changelog
 
 
+## FullDex 1.9.3
+
+- **Nintendo Switch 2 support.** A separate `pokemon-ds-wide-all-switch2.zip` release for Switch 2 homebrew uses libounce, kaiHEN, drako3d and uam2, with dedicated Switch 2 build scripts and documentation. Switch 2 and Switch 1 remain separate downloads and build directories.
+- **3DS on Switch 2.** Switch 2 FullDex can prepare Pokémon Y on the console from the player's own decrypted dump using the in-process Toronja Loader/3dsrecomp translator, and hand playback to the separate playback-only 3DS player runtime. The original ROM stays required for RomFS; no game data is included.
+- **SteamGridDB artwork on every version.** Users can enter their own SteamGridDB API key, verify or remove it, search for matching games (with the Pokémon prefix for non-hacks), choose cover art, and cache the selection locally. Credential-bearing requests disable redirects, and no downloaded artwork is bundled.
+- **Local artwork improvements.** Local PNG/JPG browsing and import, a square Fit/Crop prompt for non-square pictures (keeping the original file unchanged), 3DS SMDH icon fallback, and 60% scaling for the artwork dialogs on every version.
+- **GBA and Switch 2 fixes.** The Switch 2 GBA audio path uses SDL queued output and the direct non-invasive Emerald Repel polling helper; fallback GBA cover art is no longer embedded. Added Switch 2 wide-GPU OpenGL threading/EGL context fixes and JIT workarounds.
+- **Licences and credits.** The in-app Licences and Credits pages now list the Switch 2/3DS components and bundled third-party libraries, and correct nx-hbloader's licence to ISC.
+
 ## FullDex 1.8 (not released yet)
 
 - **Repel Prompt** (DS and GBA games; Settings > Display, on to start). When a Repel wears off and the Bag has another, FullDex Nav opens on its Repel app: A uses the strongest one, B closes it. In the GBA games the watch waits until you close the game's "REPEL's effect wore off..." text. Black 2 and White 2 already ask by themselves, so nothing changes there.

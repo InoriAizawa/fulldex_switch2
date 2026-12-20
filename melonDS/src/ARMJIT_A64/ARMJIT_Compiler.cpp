@@ -18,6 +18,9 @@
 
 #ifdef __SWITCH__
 #include <switch.h>
+#ifdef __SWITCH2__
+#include <kaihen.h>
+#endif
 #endif
 
 #include "ARMJIT_Compiler.h"
@@ -218,6 +221,20 @@ void Compiler::PopRegs(bool saveHiRegs, bool saveRegsToBeChanged)
 }
 
 #ifdef __SWITCH__
+#if defined(__SWITCH2__)
+static Jit g_jit = {};
+static bool g_jitCreated = false;
+extern "C" void SsrJitRelease()
+{
+    if (g_jitCreated)
+    {
+        const Result r = jitClose(&g_jit);
+        fprintf(stderr, "[jit] Switch 2 JIT closed: 0x%x\n", (unsigned)r);
+        g_jitCreated = false;
+    }
+    fflush(stderr);
+}
+#else
 // (The code memory's two mappings, kept so that they can be given back at the program's end even if
 // the compiler is never destroyed: the Homebrew Menu cannot take the memory back while they are
 // there, and the console stays black instead of showing the game list.)
@@ -244,10 +261,61 @@ extern "C" void SsrJitRelease()
     fflush(stderr);
 }
 #endif
+#endif
+
+#ifdef __SWITCH2__
+// Publishes one range of the RW staging buffer to the RX view through kaiHEN's RO
+// helper (which also invalidates this thread's icache for the range). Publication is
+// the only thing that makes staged writes executable; executing stale RX bytes would
+// run the previous contents, so a failure here is fatal rather than silent.
+void Compiler::PublishJitRange(size_t offset, size_t size)
+{
+    if (!g_jitCreated || size == 0)
+        return;
+    // The compiler's code base was rebased past the shared thunks, but
+    // kaihenJitPublishRanges takes offsets from jitGetRwAddr() (staging + 0).
+    // Add the rebase here: callers pass offsets relative to the current code
+    // base, as the emitter's GetCodeOffset() gives them. Without this, every
+    // block publish is shifted down by the thunks size, re-publishes the
+    // thunks and leaves the real block unpublished in RX.
+    const size_t base = JitStagingBaseOffset;
+    // Clean the staging bytes to the point of unification first: RO copies them into the
+    // RX view from another core, and dirty lines still in this core's dcache would not
+    // be seen by that copy (the tiny test programs happened to publish fresh lines;
+    // compiling real blocks leaves the lines dirty in bulk, and stale copies execute
+    // the Reset BRK fill instead of the block).
+    u8* staging = (u8*)jitGetRwAddr(&g_jit);
+    __builtin___clear_cache(staging + base + offset, staging + base + offset + size);
+    // One RO request carries at most 64 KiB (measured on hardware by the melonDS NX2
+    // port, whose PublishCode chunks the same way): a larger single request (our
+    // 33.5 MiB Reset publish) returns success but leaves the RX view stale, so the
+    // next blocks execute the Reset BRK fill instead of their code.
+    static int publishCount = 0;
+    publishCount++;
+    for (size_t done = 0; done < size;)
+    {
+        size_t piece = size - done;
+        if (piece > 64 * 1024)
+            piece = 64 * 1024;
+        KaihenJitRange range{(u64)(base + offset + done), (u64)piece};
+        const Result rc = kaihenJitPublishRanges(&g_jit, &range, 1);
+        if (publishCount <= 60 || base + offset >= 0x1C00000)
+            fprintf(stderr, "[jit-diag] publish #%d off=%zu size=%zu rc=0x%x\n", publishCount, base + offset + done, piece, (unsigned)rc);
+        if (R_FAILED(rc))
+        {
+            fprintf(stderr, "[jit] Switch 2 publish (%zu+%zu) failed: 0x%x\n", base + offset + done, piece, (unsigned)rc);
+            fflush(stderr);
+            abort();
+        }
+        done += piece;
+    }
+}
+#endif
 
 Compiler::Compiler(melonDS::NDS& nds) : Arm64Gen::ARM64XEmitter(), NDS(nds)
 {
-#ifdef __SWITCH__
+    size_t jitTotalSize = 0;
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
     // ssrecomp: the code memory is a heap buffer made executable with svcMapProcessCodeMemory,
     // and written through a second, writable view of it (svcMapProcessMemory). JitMemSize was
     // missing from melonDS 1.1; 32 MB is the size of a code memory slice elsewhere.
@@ -297,6 +365,36 @@ Compiler::Compiler(melonDS::NDS& nds) : Arm64Gen::ARM64XEmitter(), NDS(nds)
 
     SetCodeBase((u8*)JitRWStart, (u8*)JitRXStart);
     JitMemMainSize = JitMemSize;
+#elif defined(__SWITCH2__)
+    // Switch 2 (kaiHEN): game-role policy blocks svcMapProcessCodeMemory, so the code
+    // memory is a libnx JIT buffer backed by kaihen-jit.o (linked with -lkaihen):
+    // writes go to the RW staging buffer and are published to the RX view with
+    // kaihenJitPublishRanges (see CompileBlock/Reset). If creation fails, JitBroken
+    // makes NDS::RunFrame fall back to the interpreter instead of executing through
+    // a mapping that was never made.
+    ARMJIT_Global::Init();
+    CodeMemBase = nullptr;
+    constexpr size_t JitMemSize = ARMJIT_Global::CodeMemorySliceSize;
+    jitTotalSize = JitMemSize;
+    fprintf(stderr, "[jit] Switch 2 jitCreate (%zu bytes) calling...\n", JitMemSize);
+    const Result rc = jitCreate(&g_jit, JitMemSize);
+    fprintf(stderr, "[jit] Switch 2 jitCreate (%zu bytes): 0x%x\n", JitMemSize, (unsigned)rc);
+    fflush(stderr);
+    if (R_SUCCEEDED(rc))
+    {
+        g_jitCreated = true;
+        JitRWBase = jitGetRwAddr(&g_jit);
+        JitRWStart = JitRWBase;
+        JitRXStart = jitGetRxAddr(&g_jit);
+        JitMemMainSize = JitMemSize;
+    }
+    else
+    {
+        JitBroken = true;
+        JitRWBase = JitRWStart = JitRXStart = nullptr;
+        JitMemMainSize = 0;
+    }
+    SetCodeBase((u8*)JitRWStart, (u8*)JitRXStart);
 #else
     ARMJIT_Global::Init();
 
@@ -305,6 +403,10 @@ Compiler::Compiler(melonDS::NDS& nds) : Arm64Gen::ARM64XEmitter(), NDS(nds)
 
     SetCodeBase(reinterpret_cast<u8*>(CodeMemBase), reinterpret_cast<u8*>(CodeMemBase));
     JitMemMainSize = ARMJIT_Global::CodeMemorySliceSize;
+#endif
+#ifdef __SWITCH2__
+    if (!IsJitBroken())
+    {
 #endif
     SetCodePtr(0);
 
@@ -501,6 +603,21 @@ Compiler::Compiler(melonDS::NDS& nds) : Arm64Gen::ARM64XEmitter(), NDS(nds)
     JitMemMainSize -= JitMemSecondarySize;
 
     SetCodeBase((u8*)GetRWPtr(), (u8*)GetRXPtr());
+
+#ifdef __SWITCH2__
+    const size_t jitThunksSize = jitTotalSize - JitMemMainSize - JitMemSecondarySize;
+    // The thunks live at staging + 0; JitStagingBaseOffset is still 0 here.
+    PublishJitRange(0, jitThunksSize);
+    // Code offsets from now on are relative to the rebased code base, i.e.
+    // staging + jitThunksSize. PublishJitRange adds this to every offset.
+    JitStagingBaseOffset = (size_t)((u8*)GetRWPtr() - (u8*)jitGetRwAddr(&g_jit));
+    fprintf(stderr, "[jit] staging base offset %zu (thunks %zu)\n",
+            JitStagingBaseOffset, jitThunksSize);
+#endif
+#ifdef __SWITCH2__
+    }
+#endif
+    (void)jitTotalSize; // (only read by the Switch 2 publish above)
 }
 
 Compiler::~Compiler()
@@ -734,6 +851,16 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
 
     JitBlockEntry res = (JitBlockEntry)GetRXPtr();
 
+#ifdef __SWITCH2__
+    // Ranges written by this compile (main region here, secondary region for patch
+    // functions emitted via SwapCodeRegion), published before the block can run.
+    // Recorded after the memory-full checks above, which may have reset the cache.
+    const ptrdiff_t jitMainStart = GetCodeOffset();
+    const ptrdiff_t jitSecStart = OtherCodeRegion;
+    if (g_jitCreated)
+        jitTransitionToWritable(&g_jit);
+#endif
+
     Thumb = thumb;
     Num = cpu->Num;
     CurCPU = cpu;
@@ -869,6 +996,12 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
         ADD(RCycles, RCycles, ConstantCycles);
     QuickTailCall(X0, ARM_Ret);
 
+#ifdef __SWITCH2__
+    PublishJitRange((size_t)jitMainStart, (size_t)(GetCodeOffset() - jitMainStart));
+    if (OtherCodeRegion > jitSecStart)
+        PublishJitRange((size_t)jitSecStart, (size_t)(OtherCodeRegion - jitSecStart));
+#endif
+
     FlushIcache();
 
     return res;
@@ -876,6 +1009,10 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
 
 void Compiler::Reset()
 {
+#ifdef __SWITCH2__
+    if (JitBroken)
+        return;
+#endif
     LoadStorePatches.clear();
 
     SetCodePtr(0);
@@ -885,6 +1022,10 @@ void Compiler::Reset()
 
     for (int i = 0; i < (JitMemMainSize + JitMemSecondarySize) / 4; i++)
         *(((u32*)GetRWPtr()) + i) = brk_0;
+
+#ifdef __SWITCH2__
+    PublishJitRange(0, (size_t)(JitMemMainSize + JitMemSecondarySize));
+#endif
 }
 
 void Compiler::Comp_AddCycles_C(bool forceNonConstant)

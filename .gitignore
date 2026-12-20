@@ -34,9 +34,15 @@ __pycache__/
 /ssrecomp.rom
 /gen.new/
 /dist/
+/dist-*/
+/build-sd/
 .DS_Store
 # The Google sign-in client, mounted for builds; never commit it.
 fulldex-google-client.txt
+# SteamGridDB API keys are supplied by the user at runtime.
+steamgriddb.key
+steamgriddb.key.tmp
+steamgriddb.key.bak
 # The GBA games' box art (Nintendo's artwork): not distributed; gba/tools/embed_art.py
 # embeds it at build time if present.
 /gba/art/

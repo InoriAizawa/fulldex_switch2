@@ -72,6 +72,41 @@ else()
     set(SSR_SWITCH OFF)
 endif()
 
+# Nintendo Switch 2 (libounce) instead of Switch 1: the Switch2.cmake toolchain sets
+# NINTENDO_SWITCH2 (and defines __SWITCH2__), and the build scripts pass -DSSR_SWITCH2=1.
+# Differences from the Switch 1 build: the low-level GPU library is drako3d (uam2 shaders),
+# EGL libraries come from the Switch 2 portlibs (OunceVK) first, the app links -lkaihen for
+# the JIT provider, and the default NRO icon is libounce's. Everything else (SDL2 from the
+# Switch portlibs, zlib, libcurl, elf2nro packing) is shared.
+option(SSR_SWITCH2 "Build for Nintendo Switch 2 (libounce) instead of Switch 1" OFF)
+if(NINTENDO_SWITCH2)
+    set(SSR_SWITCH2 ON)
+elseif(SSR_SWITCH2)
+    message(FATAL_ERROR "SSR_SWITCH2 requires the libounce Switch2.cmake toolchain")
+endif()
+
+# Experimental in-process 3DS translator. It is deliberately a separate target until
+# FullDex has a matching title preparation adapter and 3DS runtime/module loader.
+option(SSR_3DS_TRANSLATOR "Build the experimental 3DS translator library" OFF)
+if(SSR_3DS_TRANSLATOR)
+    set(SSR_3DS_TRANSLATOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fulldex-3ds/port/translator")
+    add_library(fulldex_3ds_translator STATIC
+        frontend/three_ds_translate.cpp
+        frontend/three_ds_rom.cpp
+        frontend/three_ds_prepare.cpp
+        "${SSR_3DS_TRANSLATOR_DIR}/cro.cpp"
+        "${SSR_3DS_TRANSLATOR_DIR}/emit.cpp"
+        "${SSR_3DS_TRANSLATOR_DIR}/guest.cpp"
+        "${SSR_3DS_TRANSLATOR_DIR}/module.cpp"
+        "${SSR_3DS_TRANSLATOR_DIR}/program.cpp")
+    target_include_directories(fulldex_3ds_translator PUBLIC "${SSR_3DS_TRANSLATOR_DIR}")
+    target_compile_definitions(fulldex_3ds_translator PRIVATE RECOMP_UNIVERSAL)
+    target_compile_features(fulldex_3ds_translator PRIVATE cxx_std_20)
+    if(SSR_SWITCH)
+        target_include_directories(fulldex_3ds_translator PRIVATE "${DEVKITPRO}/portlibs/switch/include")
+    endif()
+endif()
+
 option(SSR_MACOS_SOURCE_DEPS "Build SDL2 and libpng for the selected macOS target" ${APPLE})
 if(SSR_SWITCH)
     # SDL2 from devkitPro's portlibs (the switch-sdl2 package), linked statically with what it
@@ -163,6 +198,15 @@ if(ANDROID OR SSR_SWITCH)
     endif()
 endif()
 
+if(SSR_SWITCH)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS frontend/version.h)
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/frontend/version.h" version_line REGEX "^#define FULLDEX_VERSION \"")
+    if(NOT version_line)
+        message(FATAL_ERROR "Could not read FULLDEX_VERSION from frontend/version.h")
+    endif()
+    string(REGEX REPLACE "^#define FULLDEX_VERSION \"([^\"]+)\".*" "\\1" SSR_VERSION "${version_line}")
+endif()
+
 if(ANDROID)
     # On Android the game is the library libmain.so that SDL's Java activity loads
     # (tools/android/apk.py packs it into an APK). SDL2 is one built for Android
@@ -187,6 +231,16 @@ elseif(SSR_SWITCH)
     # executable below. Like the Android app it holds the player's own game, so it is built
     # on the player's PC and never shared. No libpng: screenshots are a desktop test aid.
     add_executable(ssrecomp ${SSRECOMP_SOURCES} frontend/switch_platform.cpp frontend/theme_pack.cpp)
+    if(SSR_SWITCH2 AND SSR_3DS_TRANSLATOR)
+        target_compile_definitions(ssrecomp PRIVATE SSR_3DS_PREPARE_EXPERIMENTAL)
+        target_link_libraries(ssrecomp PRIVATE fulldex_3ds_translator)
+    endif()
+    if(SSR_SWITCH2)
+        # The JIT provider: libounce's Jit API calls kaihen-jit.o through weak hooks, and
+        # kaihenJitPublishRanges lives there. libkaihen.a is a linker script naming that
+        # object, so plain -lkaihen (before -lnx below) is enough.
+        target_link_libraries(ssrecomp PRIVATE kaihen)
+    endif()
     # main.cpp includes <SDL2/SDL.h>, so the folder above SDL2's own is needed too.
     pkg_get_variable(SDL2_INCLUDEDIR sdl2 includedir)
     target_include_directories(ssrecomp PRIVATE melonDS/src frontend runtime "${SSR_GENERATED_DIR}" "${SDL2_INCLUDEDIR}" ${SDL2_STATIC_INCLUDE_DIRS})
@@ -201,7 +255,11 @@ elseif(SSR_SWITCH)
         # EGL and Mesa (SDL's OpenGL ES drawing uses them too; named here in case its
         # pkg-config file does not pass them on).
         foreach(lib EGL glapi drm_nouveau)
-            find_library(SSR_SWITCH_${lib} ${lib} HINTS "${DEVKITPRO}/portlibs/switch/lib")
+            if(SSR_SWITCH2)
+                find_library(SSR_SWITCH_${lib} ${lib} HINTS "${DEVKITPRO}/portlibs/switch2/lib" "${DEVKITPRO}/portlibs/switch/lib")
+            else()
+                find_library(SSR_SWITCH_${lib} ${lib} HINTS "${DEVKITPRO}/portlibs/switch/lib")
+            endif()
             if(SSR_SWITCH_${lib})
                 target_link_libraries(ssrecomp PRIVATE "${SSR_SWITCH_${lib}}")
             endif()
@@ -213,8 +271,19 @@ elseif(SSR_SWITCH)
     # which compiles its shaders, written in GLSL, at build time; they are then built into the
     # program as arrays): the widescreen world on the graphics chip (melonDS/src/GPU3D_WideGpu.h)
     # and a test of deko3D (frontend/dekoprobe.cpp).
-    find_library(SSR_DEKO3D_LIB deko3d HINTS "${DEVKITPRO}/libnx/lib")
-    find_program(SSR_UAM uam HINTS "${DEVKITPRO}/tools/bin" NO_CMAKE_FIND_ROOT_PATH)
+    if(SSR_SWITCH2)
+        # drako3d is deko3d's Switch 2 successor: same C API (dk*), library in libounce's
+        # lib folder, shaders compiled by uam2 (same command line and DKSH output).
+        find_library(SSR_DEKO3D_LIB drako3d HINTS "${DEVKITPRO}/libounce/lib")
+        if(SSR_DRAKO_INCLUDE)
+            target_compile_options(core PRIVATE "-I${SSR_DRAKO_INCLUDE}")
+            target_compile_options(ssrecomp PRIVATE "-I${SSR_DRAKO_INCLUDE}")
+        endif()
+        find_program(SSR_UAM uam2 HINTS "${DEVKITPRO}/tools/bin" NO_CMAKE_FIND_ROOT_PATH)
+    else()
+        find_library(SSR_DEKO3D_LIB deko3d HINTS "${DEVKITPRO}/libnx/lib")
+        find_program(SSR_UAM uam HINTS "${DEVKITPRO}/tools/bin" NO_CMAKE_FIND_ROOT_PATH)
+    endif()
     if(SSR_DEKO3D_LIB AND SSR_UAM)
         set(SSR_DEKO_OUT "${CMAKE_CURRENT_BINARY_DIR}/deko_shaders")
         file(MAKE_DIRECTORY "${SSR_DEKO_OUT}")
@@ -309,18 +378,53 @@ elseif(SSR_SWITCH)
         find_package(ZLIB REQUIRED)
         target_link_libraries(ssrecomp PRIVATE ZLIB::ZLIB)
     endif()
+    if(SSR_ALL_GAMES)
+        set(SSR_NRO_TITLE "Pokemon Fulldex")
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/icon.jpg"
+            COMMAND "${Python3_EXECUTABLE}" -c "from PIL import Image; Image.open(r'${CMAKE_CURRENT_SOURCE_DIR}/docs/fulldex-icon.png').convert('RGB').resize((256,256),Image.Resampling.LANCZOS).save('icon.jpg',quality=95,subsampling=0)"
+            DEPENDS docs/fulldex-icon.png VERBATIM)
+        add_custom_target(ssr_switch_icon DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/icon.jpg")
+    endif()
+    if(SSR_SWITCH2)
+        set(SSR_DEFAULT_ICON "${DEVKITPRO}/libounce/default_icon.jpg")
+        if(SSR_ALL_GAMES)
+            if(NOT SSR_DEKO3D_LIB OR NOT SSR_UAM)
+                message(FATAL_ERROR "Full Switch 2 build requires drako3d and uam2")
+            endif()
+            # The NSO has no standard icon slot. Retain the same assets in its read-only data.
+            file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/branding.S" CONTENT
+".section .rodata.fulldex,\"a\"
+.global fulldex_brand
+fulldex_brand:
+.asciz \"@SSR_NRO_TITLE@\"
+.asciz \"@SSR_VERSION@\"
+.incbin \"@CMAKE_CURRENT_BINARY_DIR@/icon.jpg\"
+" @ONLY)
+            set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/branding.S" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/icon.jpg")
+            target_sources(ssrecomp PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/branding.S")
+            target_link_options(ssrecomp PRIVATE -Wl,--undefined=fulldex_brand)
+            add_custom_command(TARGET ssrecomp POST_BUILD
+                COMMAND "${NX_ELF2NSO_EXE}" "$<TARGET_FILE:ssrecomp>" "${CMAKE_CURRENT_BINARY_DIR}/${SSR_NRO_TITLE} v${SSR_VERSION}.nso" VERBATIM)
+        endif()
+    else()
+        set(SSR_DEFAULT_ICON "${DEVKITPRO}/libnx/default_icon.jpg")
+    endif()
     add_custom_target(ssrecomp_nro ALL
         COMMAND "${CMAKE_COMMAND}"
             "-DNACPTOOL=${SSR_NACPTOOL}" "-DELF2NRO=${SSR_ELF2NRO}"
             "-DELF=$<TARGET_FILE:ssrecomp>" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/ssrecomp.nro"
             "-DNACP=${CMAKE_CURRENT_BINARY_DIR}/ssrecomp.nacp"
             "-DTITLE=${SSR_NRO_TITLE}" "-DVERSION=${SSR_NRO_VERSION}"
-            "-DICON=${CMAKE_CURRENT_BINARY_DIR}/icon.jpg" "-DDEFAULT_ICON=${DEVKITPRO}/libnx/default_icon.jpg"
+            "-DICON=${CMAKE_CURRENT_BINARY_DIR}/icon.jpg" "-DDEFAULT_ICON=${SSR_DEFAULT_ICON}"
             "-DROMFS=${SSR_SWITCH_ROMFS}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/switch/make_nro.cmake"
         DEPENDS ssrecomp
         COMMENT "Making ssrecomp.nro"
         VERBATIM)
+    if(SSR_ALL_GAMES)
+        add_dependencies(ssrecomp_nro ssr_switch_icon)
+    endif()
 else()
     add_executable(ssrecomp ${SSRECOMP_SOURCES})
     target_include_directories(ssrecomp PRIVATE melonDS/src frontend runtime "${SSR_GENERATED_DIR}" ${SDL2_INCLUDE_DIRS})
@@ -393,7 +497,8 @@ set(SSR_PC_ART "" CACHE PATH "a folder of pictures for the game list, built into
 if((SSR_PC_ALL_GAMES OR SSR_ALL_GAMES) AND SSR_PC_ART AND IS_DIRECTORY "${SSR_PC_ART}")
     set(_art_body "")
     set(_art_table "")
-    foreach(code IRBO IRAO IREO IRDO IPKE IPGE CPUE ADAE APAE EKJA EK2A ECRA ECLA A2AA A2BA)
+    # DS only: do not embed 3DS game artwork, even if it exists in SSR_PC_ART.
+    foreach(code IRBO IRAO IREO IRDO IPKE IPGE CPUE ADAE APAE)
         foreach(ext jpg png)
             if(EXISTS "${SSR_PC_ART}/${code}.${ext}")
                 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SSR_PC_ART}/${code}.${ext}")
@@ -487,6 +592,9 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/CHANGELOG.md")
         list(GET _ssr_releases 0 SSR_RA_VERSION)
         string(REGEX REPLACE "^## v([0-9.]+).*" "\\1" SSR_RA_VERSION "${SSR_RA_VERSION}")
     endif()
+endif()
+if(SSR_SWITCH)
+    set(SSR_RA_VERSION "${SSR_VERSION}")
 endif()
 target_compile_definitions(ssrecomp PRIVATE SSR_RA_VERSION="${SSR_RA_VERSION}")
 

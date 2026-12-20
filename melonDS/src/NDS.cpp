@@ -1089,7 +1089,13 @@ u32 NDS::RunFrame()
 u32 NDS::RunFrame()
 {
 #ifdef JIT_ENABLED
+#if defined(__SWITCH2__)
+    // jitCreate failed on Switch 2 (e.g. not launched under kaiHEN): run the
+    // interpreter rather than dispatching into a JIT buffer that was never made.
+    if (EnableJIT && !JIT.JITCompiler.IsJitBroken())
+#else
     if (EnableJIT)
+#endif
         return RunFrame<CPUExecuteMode::JIT>();
     else
 #endif

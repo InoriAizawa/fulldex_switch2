@@ -17,6 +17,7 @@ struct HttpCall
     std::string userAgent = "Pokemon-Fulldex";
     long timeout = 30;                   // seconds for the whole request
     size_t limit = 64u << 20;            // the most of a reply kept
+    bool followRedirects = true;         // disable for credential-bearing requests
 };
 
 // False when there was no answer at all (no network, bad address); a reply of any status is true.

@@ -15,7 +15,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#ifdef __SWITCH2__
+#include <drako3d.h> // deko3d's Switch 2 successor: same C API (dk* names)
+#else
 #include <deko3d.h>
+#endif
 #include <switch.h>
 
 #include "deko_shaders/wide_vsh_dksh.h"

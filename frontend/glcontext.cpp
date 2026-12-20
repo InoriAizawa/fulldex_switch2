@@ -5,6 +5,8 @@
 #include <EGL/eglext.h>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <thread>
 #ifdef __APPLE__
 #include <SDL.h>
 #else
@@ -15,7 +17,6 @@
 #define EGL_PLATFORM_SURFACELESS_MESA 0x31DD
 #endif
 
-// The context made by SsrCreateGLContext, and what was current before SsrEnterGLContext.
 // Android: OpenGL ES 3.2 (there is no desktop OpenGL on a phone); elsewhere desktop OpenGL.
 #ifdef __ANDROID__
 static const EGLenum OurApi = EGL_OPENGL_ES_API;
@@ -24,15 +25,41 @@ static const EGLint OurRenderable = 0x0040; // EGL_OPENGL_ES3_BIT
 static const EGLenum OurApi = EGL_OPENGL_API;
 static const EGLint OurRenderable = EGL_OPENGL_BIT;
 #endif
-static EGLDisplay OurDisplay = EGL_NO_DISPLAY;
-static EGLContext OurContext = EGL_NO_CONTEXT;
-static EGLSurface OurSurface = EGL_NO_SURFACE;
-static EGLDisplay PrevDisplay = EGL_NO_DISPLAY;
-static EGLSurface PrevDraw = EGL_NO_SURFACE, PrevRead = EGL_NO_SURFACE;
-static EGLContext PrevContext = EGL_NO_CONTEXT;
-static EGLenum PrevApi = EGL_OPENGL_ES_API;
+
+// A context per thread. The DS-resolution 3D renderer creates one on the service
+// (main) thread; the widescreen world's OpenGL worker creates another on its own
+// thread. They must not share one EGL context: a context can be current on one
+// thread at a time, and the worker keeps its context current for its lifetime.
+struct GLThreadState
+{
+    EGLDisplay Display = EGL_NO_DISPLAY;
+    EGLContext Context = EGL_NO_CONTEXT;
+    EGLSurface Surface = EGL_NO_SURFACE;
+    EGLDisplay PrevDisplay = EGL_NO_DISPLAY;
+    EGLSurface PrevDraw = EGL_NO_SURFACE, PrevRead = EGL_NO_SURFACE;
+    EGLContext PrevContext = EGL_NO_CONTEXT;
+    EGLenum PrevApi = EGL_OPENGL_ES_API;
+    bool Created = false;
+};
+#ifdef __SWITCH2__
+static thread_local GLThreadState Tls;
+#else
+static GLThreadState Tls;
+#endif
+
 static SDL_Window* SdlWindow = nullptr;
 static SDL_GLContext SdlContext = nullptr;
+#ifdef __SWITCH2__
+static std::thread::id SdlThreadId;
+
+// The first SsrCreateGLContext loads the OpenGL entry points; later ones on other
+// threads reuse them. (The same Mesa dispatch serves every context.)
+static std::mutex GladMutex;
+static bool GladLoaded = false;
+// Serialises display/config/context creation. Each thread still makes its own
+// context current after this returns.
+static std::mutex CreateMutex;
+#endif
 
 void* SsrGLGetProc(const char* name)
 {
@@ -43,34 +70,43 @@ void SsrSetSdlContext(void* window, void* context)
 {
     SdlWindow = static_cast<SDL_Window*>(window);
     SdlContext = static_cast<SDL_GLContext>(context);
+#ifdef __SWITCH2__
+    SdlThreadId = std::this_thread::get_id();
+#endif
 }
 
 static void SavePrevious()
 {
-    PrevApi = eglQueryAPI();
-    PrevDisplay = eglGetCurrentDisplay();
-    PrevDraw = eglGetCurrentSurface(EGL_DRAW);
-    PrevRead = eglGetCurrentSurface(EGL_READ);
-    PrevContext = eglGetCurrentContext();
+    Tls.PrevApi = eglQueryAPI();
+    Tls.PrevDisplay = eglGetCurrentDisplay();
+    Tls.PrevDraw = eglGetCurrentSurface(EGL_DRAW);
+    Tls.PrevRead = eglGetCurrentSurface(EGL_READ);
+    Tls.PrevContext = eglGetCurrentContext();
 }
 
 void SsrEnterGLContext()
 {
     SavePrevious();
     eglBindAPI(OurApi);
-    eglMakeCurrent(OurDisplay, OurSurface, OurSurface, OurContext);
+    eglMakeCurrent(Tls.Display, Tls.Surface, Tls.Surface, Tls.Context);
 }
 
 void SsrLeaveGLContext()
 {
     // A rejected context has no GL entry points yet. Leave still restores the API/context
     // captured before creation, so the software renderer can take over safely.
-    if (OurContext != EGL_NO_CONTEXT && eglGetCurrentContext() == OurContext)
+    if (Tls.Context != EGL_NO_CONTEXT && eglGetCurrentContext() == Tls.Context)
     {
         if (glad_glFlush) glFlush();
-        eglMakeCurrent(OurDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        eglMakeCurrent(Tls.Display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     }
-    if (SdlWindow && SdlContext)
+    // Only the thread that owns SDL's window/context may restore it. The widescreen
+    // OpenGL worker has its own context and must not touch SDL.
+    if (SdlWindow && SdlContext
+#ifdef __SWITCH2__
+        && std::this_thread::get_id() == SdlThreadId
+#endif
+    )
     {
         // SDL thinks its context never stopped being current and would skip making it current
         // again, so it is let go of first.
@@ -79,19 +115,38 @@ void SsrLeaveGLContext()
     }
     else
     {
-        eglBindAPI(PrevApi);
-        if (PrevContext != EGL_NO_CONTEXT)
-            eglMakeCurrent(PrevDisplay, PrevDraw, PrevRead, PrevContext);
+        eglBindAPI(Tls.PrevApi);
+        if (Tls.PrevContext != EGL_NO_CONTEXT)
+            eglMakeCurrent(Tls.PrevDisplay, Tls.PrevDraw, Tls.PrevRead, Tls.PrevContext);
     }
 }
 
 void SsrReleaseGLContext()
 {
-    if (OurContext != EGL_NO_CONTEXT && eglGetCurrentContext() == OurContext)
+#ifdef __SWITCH2__
+    if (Tls.Context != EGL_NO_CONTEXT)
+    {
+        if (eglGetCurrentContext() == Tls.Context)
+        {
+            if (glad_glFlush) glFlush();
+            eglMakeCurrent(Tls.Display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        }
+        eglDestroyContext(Tls.Display, Tls.Context);
+        Tls.Context = EGL_NO_CONTEXT;
+        if (Tls.Surface != EGL_NO_SURFACE)
+        {
+            eglDestroySurface(Tls.Display, Tls.Surface);
+            Tls.Surface = EGL_NO_SURFACE;
+        }
+        Tls.Created = false;
+    }
+#else
+    if (Tls.Context != EGL_NO_CONTEXT && eglGetCurrentContext() == Tls.Context)
     {
         if (glad_glFlush) glFlush();
-        eglMakeCurrent(OurDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        eglMakeCurrent(Tls.Display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     }
+#endif
 }
 
 static std::string EglError(const char* what)
@@ -103,6 +158,26 @@ static std::string EglError(const char* what)
 
 bool SsrCreateGLContext(std::string& info)
 {
+#ifdef __SWITCH2__
+    std::lock_guard<std::mutex> createLock(CreateMutex);
+
+    if (Tls.Created)
+    {
+        // Already made on this thread (the worker keeps its context current, so this is only
+        // a re-entry): make it current again and report it.
+        eglBindAPI(OurApi);
+        if (!eglMakeCurrent(Tls.Display, Tls.Surface, Tls.Surface, Tls.Context))
+        {
+            info = EglError("eglMakeCurrent(existing)");
+            return false;
+        }
+        const char* renderer = (const char*)glGetString(GL_RENDERER);
+        const char* version = (const char*)glGetString(GL_VERSION);
+        info = std::string(renderer ? renderer : "?") + ", OpenGL " + (version ? version : "?");
+        return true;
+    }
+#endif
+
     // A display without a window: Mesa's surfaceless platform where there is one (a PC
     // without a desktop, as in the headless tests), otherwise the default display.
     EGLDisplay display = EGL_NO_DISPLAY;
@@ -184,9 +259,9 @@ bool SsrCreateGLContext(std::string& info)
     }
     // Drawing goes into the renderer's own framebuffers, so no surface is needed where EGL
     // allows that (EGL_KHR_surfaceless_context); otherwise a small off-screen one.
-    OurDisplay = display;
-    OurContext = context;
-    OurSurface = EGL_NO_SURFACE;
+    Tls.Display = display;
+    Tls.Context = context;
+    Tls.Surface = EGL_NO_SURFACE;
     if (!eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context))
     {
         const std::string surfacelessError = EglError("eglMakeCurrent without a surface");
@@ -205,16 +280,32 @@ bool SsrCreateGLContext(std::string& info)
             info = surfacelessError + "; " + (surface == EGL_NO_SURFACE ? std::string("no off-screen surface") : EglError("eglMakeCurrent(off-screen)"))
                 + "; EGL extensions: " + (ext ? ext : "?");
             eglDestroyContext(display, context);
-            OurContext = EGL_NO_CONTEXT;
+            Tls.Context = EGL_NO_CONTEXT;
             return false;
         }
-        OurSurface = surface;
+        Tls.Surface = surface;
     }
+#ifdef __SWITCH2__
+    {
+        std::lock_guard<std::mutex> gladLock(GladMutex);
+        if (!GladLoaded)
+        {
+            if (!gladLoadGLLoader((GLADloadproc)eglGetProcAddress))
+            {
+                info = "the OpenGL functions could not be loaded";
+                return false;
+            }
+            GladLoaded = true;
+        }
+    }
+    Tls.Created = true;
+#else
     if (!gladLoadGLLoader((GLADloadproc)eglGetProcAddress))
     {
         info = "the OpenGL functions could not be loaded";
         return false;
     }
+#endif
     const char* renderer = (const char*)glGetString(GL_RENDERER);
     const char* version = (const char*)glGetString(GL_VERSION);
     info = std::string(renderer ? renderer : "?") + ", OpenGL " + (version ? version : "?");

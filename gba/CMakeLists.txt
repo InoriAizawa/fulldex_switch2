@@ -104,12 +104,14 @@ elseif(GBAW_SWITCH)
 else()
     find_package(SDL2 REQUIRED)
 endif()
-# The games' art for the list (art/<game code>.jpg), built in.
-file(GLOB GBAW_ART CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/art/*.jpg")
+# Do not bundle game artwork in FullDex builds. Local files remain untouched;
+# the launcher can still use the user's own art.
+set(GBAW_ART_DIR "--none")
+set(GBAW_ART "")
 add_custom_command(
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gen/art.h"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/gen"
-    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_art.py" "${CMAKE_CURRENT_SOURCE_DIR}/art" "${CMAKE_CURRENT_BINARY_DIR}/gen/art.h"
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_art.py" "${GBAW_ART_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/gen/art.h"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_art.py" ${GBAW_ART}
     VERBATIM)
 # PokeDaisy's WIDE (frontend/pokedaisy, GPL-3.0): the overworld past the picture, rebuilt from the game's memory,

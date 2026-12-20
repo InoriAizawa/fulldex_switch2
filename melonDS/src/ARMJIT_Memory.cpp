@@ -1015,6 +1015,15 @@ static bool ProbeSwitchExceptions(u8* addr)
 
 bool ARMJIT_Memory::SetUpSwitchFastMem() noexcept
 {
+#if defined(__SWITCH2__)
+    // kaiHEN's game-role policy blocks the code-memory syscalls below (the process is
+    // terminated outright, not given an error), so fast memory cannot be set up on
+    // Switch 2: the JIT runs with the DS's memory as a plain buffer and checked
+    // accesses, as in the failure path below. (The JIT code memory itself goes
+    // through libounce's Jit API instead, see ARMJIT_Compiler.cpp.)
+    fprintf(stderr, "[jit] fast memory: off (Switch 2: code-memory syscalls blocked)\n");
+    return false;
+#endif
     const Handle self = envGetOwnProcessHandle();
     virtmemLock();
     // While the address spaces are placed, the 512 MB below the program are kept out of

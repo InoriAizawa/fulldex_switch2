@@ -1027,8 +1027,12 @@ inline void FindArt(Game& g, const std::string& listFolder)
     std::vector<unsigned char> data;
     const std::string base = g.rom.substr(0, g.rom.size() - 4);
     for (const std::string& path : { listFolder + "/icons/" + g.code + ".jpg", listFolder + "/icons/" + g.code + ".png",
-                                     base + ".jpg", base + ".png", g.folder + "/icon.jpg" })
+                                     base + ".jpg", base + ".png" })
         if (ReadFile(path, data) && LoadArt(data.data(), data.size(), g.art)) return;
+    // For GBA entries folder is the shared saves directory, not the game's
+    // application folder; don't replace its art with an unrelated NRO icon.
+    if (g.platform == GBA) return;
+    if (ReadFile(g.folder + "/icon.jpg", data) && LoadArt(data.data(), data.size(), g.art)) return;
     if (g.folder == listFolder) return;
     if (DIR* d = opendir(g.folder.c_str()))
     {
@@ -5017,7 +5021,9 @@ inline std::string PageUrl(int page, int row)
 }
 inline const char* PlatformLabel()
 {
-#if defined(__SWITCH__)
+#if defined(__SWITCH2__)
+    return "Nintendo Switch 2";
+#elif defined(__SWITCH__)
     return "Nintendo Switch";
 #elif defined(__ANDROID__)
     return "Android";
@@ -7143,35 +7149,56 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
     else if (F.prow == 1)
     {
         heading("Credits And Acknowledgements");
-        static const char* const creditUrl[18] = { "https://github.com/ClickingMaster/ssrecomp", "https://github.com/melonDS-emu/melonDS", "https://mgba.io",
-            "https://github.com/lidor30/pokedaisy", "https://github.com/fuddlesworth/pokebw2", "https://gbatemp.net/threads/deadskullzjrs-nds-cheat-databases.488711/",
-            "https://github.com/ITotalJustice/sphaira", "", "", "", "", "", "", "", "", "", "", "" };
-        static const char* credits[][2] = {
-            { "ssrecomp by ClickingMaster", "The single-screen and widescreen view Fulldex grew from" },
-            { "melonDS", "The DS emulation" },
-            { "mGBA", "The GBA games, through Pok\xC3\xA9mon GBA Widescreen" },
+        struct CreditCard { const char* name; const char* blurb; const char* url; };
+        static const CreditCard credits[] = {
+            { "ssrecomp by ClickingMaster", "The single-screen and widescreen view Fulldex grew from", "https://github.com/ClickingMaster/ssrecomp" },
+            { "melonDS", "The DS emulation", "https://github.com/melonDS-emu/melonDS" },
+            { "mGBA", "The GBA games, through Pok\xC3\xA9mon GBA Widescreen", "https://mgba.io" },
             // (Its licence's attribution, word for word, over the card's two lines: NOTICE.)
-            { "Based on PokeDaisy by Lidor Itzhari -", "https://github.com/lidor30/pokedaisy" },
-            { "pokebw2, aletheia, pret/pokeplatinum", "Function names from their decompilations" },
-            { "DeadSkullzJr's cheat database", "The built-in DS cheats, via libretro-database" },
-            { "sphaira", "How the HOME Menu icons are made" },
-            { "WeeabooGod", "Cheats menu ideas (PR #16)" },
-            { "Nils Menn", "Fucking legend" },
-            { "CharizardMT (GreninjaMaster89)", "Battle buttons, the Mega button, HeartGold fixes" },
-            { "meltingmagnetz", "Help with the Pok\xC3\xA9" "dex" },
-            { "Jeezer", "The tidy folders idea" },
-            { "a1ex", "Battle labels in other languages (PR #171)" },
-            { "OzWookiee", "Cloud saves and Hub fixes, Steam shortcuts (PRs #192, #197, #198)" },
-            { "Saiborg23", "Generation 3 Evolved widescreen (PR #184)" },
-            { "elripalda", "RecompLauncher support (PR #182)" },
-            { "Everyone who reported bugs and helped test", "Thank you" } };
+            { "Based on PokeDaisy by Lidor Itzhari -", "https://github.com/lidor30/pokedaisy", "https://github.com/lidor30/pokedaisy" },
+            { "pokebw2, aletheia, pret/pokeplatinum", "Function names from their decompilations", "https://github.com/fuddlesworth/pokebw2" },
+            { "DeadSkullzJr's cheat database", "The built-in DS cheats, via libretro-database", "https://gbatemp.net/threads/deadskullzjrs-nds-cheat-databases.488711/" },
+            { "sphaira", "How the HOME Menu icons are made", "https://github.com/ITotalJustice/sphaira" },
+            { "WeeabooGod", "Cheats menu ideas (PR #16)", "" },
+            { "Nils Menn", "Fucking legend", "" },
+            { "CharizardMT (GreninjaMaster89)", "Battle buttons, the Mega button, HeartGold fixes", "" },
+            { "meltingmagnetz", "Help with the Pok\xC3\xA9" "dex", "" },
+            { "Jeezer", "The tidy folders idea", "" },
+            { "a1ex", "Battle labels in other languages (PR #171)", "" },
+            { "OzWookiee", "Cloud saves and Hub fixes, Steam shortcuts (PRs #192, #197, #198)", "" },
+            { "Saiborg23", "Generation 3 Evolved widescreen (PR #184)", "" },
+            { "elripalda", "RecompLauncher support (PR #182)", "" },
+            { "Everyone who reported bugs and helped test", "Thank you", "" },
+            { "3dsrecomp by Nathan Soufflet;", "Toronja Loader / 3ds-nx by Olmectron - 3DS translation and runtime", "https://github.com/Olmectron/toronja-loader" },
+            { "deko3d by fincs", "Switch graphics API", "https://github.com/devkitPro/deko3d" },
+            { "drako3d by fincs and PalindromicBreadLoaf", "Switch 2 graphics API", "https://github.com/ouncebrew/drako3d" },
+            { "UAM by fincs, built on Mesa", "Shader compiler for Switch", "https://github.com/devkitPro/uam" },
+            { "uam2 by fincs and PalindromicBreadLoaf", "Switch 2 on-console shader compiler", "https://github.com/ouncebrew/uam2" },
+            { "kaihen by the kaiHEN contributors", "Switch 2 JIT and homebrew API", "https://github.com/ouncebrew/kaihen" },
+            { "libounce by the libounce contributors", "Switch 2 homebrew runtime", "https://github.com/ouncebrew/libounce" },
+            { "citra_system_archives by B3n30", "Open stand-ins for 3DS system files", "https://github.com/B3n30/citra_system_archives" },
+            { "nx-hbloader Authors", "HOME Menu icon loader", "https://github.com/switchbrew/nx-hbloader" },
+            { "RetroAchievements (rcheevos)", "Achievements support", "https://retroachievements.org" },
+            { "PKSM-Core by FlagBrew", "Pok\xC3\xA9mon hub", "https://github.com/FlagBrew/PKSM-Core" },
+            { "stb by Sean Barrett and contributors", "Image loading and menu font rendering", "https://github.com/nothings/stb" },
+            { "LZMA SDK by Igor Pavlov", "ROM hack patch decompression", "https://www.7-zip.org/sdk.html" },
+            { "SDL2 by Sam Lantinga and contributors", "Windowing, input and audio", "https://www.libsdl.org" },
+            { "libcurl by Daniel Stenberg and contributors", "HTTPS requests on Switch", "https://curl.se" },
+            { "zlib by Jean-loup Gailly and Mark Adler", "Compression for updates and bundled libraries", "https://zlib.net" },
+            { "libpng by the PNG Development Group", "PNG screenshots", "http://www.libpng.org/pub/png/libpng.html" },
+            { "Slirp by Danny Gasparovski and contributors", "Online DS Wi-Fi networking", "https://gitlab.freedesktop.org/slirp/libslirp" },
+            { "xBRZ by Zenju", "HD filter in GBA widescreen", "https://sourceforge.net/projects/xbrz/" },
+            { "FidelityFX Super Resolution 1 by AMD", "FSR upscaling in the 3DS player", "https://github.com/GPUOpen-Effects/FidelityFX-FSR" },
+            { "CityHash by Google", "Texture pack hashing in the 3DS runtime", "https://github.com/google/cityhash" },
+            { "Dolphin Emulator", "ARM64 JIT support code in melonDS", "https://github.com/dolphin-emu/dolphin" },
+            { "devkitPro and libnx", "Switch toolchain and runtime", "https://devkitpro.org" } };
         const int nCredits = (int)(sizeof credits / sizeof credits[0]);
         // (LargeUi: one card a row, its writing kept large; two side by side shrank it to fit.)
         const int per = LargeUi() ? 1 : 2;
         const int gap = (int)(12 * u), cw = (pw - 2 * ip - (per - 1) * gap) / per, ch = (int)(62 * u);
         std::vector<Blk> bl;
         for (int r = 0; r < (nCredits + per - 1) / per; r++)
-            bl.push_back({ ch + (int)(10 * u), [&, r, per]() { for (int k = 0; k < per && r * per + k < nCredits; k++) { card(px + ip + k * (cw + gap), y, cw, ch, credits[r * per + k][0], credits[r * per + k][1]); if (*creditUrl[r * per + k]) link(px + ip + k * (cw + gap), y, cw, ch, creditUrl[r * per + k]); } y += ch + (int)(10 * u); } });
+            bl.push_back({ ch + (int)(10 * u), [&, r, per]() { for (int k = 0; k < per && r * per + k < nCredits; k++) { const CreditCard& cr = credits[r * per + k]; card(px + ip + k * (cw + gap), y, cw, ch, cr.name, cr.blurb); if (*cr.url) link(px + ip + k * (cw + gap), y, cw, ch, cr.url); } y += ch + (int)(10 * u); } });
         runBlocks(bl, ch + (int)(10 * u));
     }
     else if (F.prow == 2)
@@ -7207,11 +7234,26 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
     else if (F.prow == 3)
     {
         heading("Licences");
-        static const char* const licUrl[6] = { "https://github.com/mamesj/fulldex", "https://github.com/melonDS-emu/melonDS", "https://github.com/lidor30/pokedaisy",
-            "https://github.com/switchbrew/nx-hbloader", "https://mgba.io", "https://github.com/mamesj/fulldex/blob/main/frontend/fonts/FONT-LICENSES.txt" };
-        static const char* lic[][2] = {
-            { "Fulldex", "GPL-3.0-or-later" }, { "melonDS", "GPL-3.0" }, { "Pok\xC3\xA9" "Daisy readers", "GPL-3.0" },
-            { "HOME Menu icon loader (nx-hbloader)", "GPL-3.0" }, { "mGBA", "MPL-2.0" }, { "The launcher's fonts", "SIL Open Font License" } };
+        struct LicenceRow { const char* name; const char* licence; const char* url; };
+        static const LicenceRow lic[] = {
+            { "Fulldex", "GPL-3.0-or-later", "https://github.com/mamesj/fulldex" },
+            { "melonDS", "GPL-3.0", "https://github.com/melonDS-emu/melonDS" },
+            { "Pok\xC3\xA9" "Daisy readers", "GPL-3.0", "https://github.com/lidor30/pokedaisy" },
+            { "HOME Menu icon loader (nx-hbloader)", "ISC", "https://github.com/switchbrew/nx-hbloader" },
+            { "mGBA", "MPL-2.0", "https://mgba.io" },
+            { "The launcher's fonts", "SIL Open Font License", "https://github.com/mamesj/fulldex/blob/main/frontend/fonts/FONT-LICENSES.txt" },
+            { "3dsrecomp & Toronja Loader", "EUPL-1.2", "https://github.com/Olmectron/toronja-loader" },
+            { "deko3d", "Zlib", "https://github.com/devkitPro/deko3d" },
+            { "drako3d", "Zlib", "https://github.com/ouncebrew/drako3d" },
+            { "UAM shader compiler & Mesa", "Zlib / MIT", "https://github.com/devkitPro/uam" },
+            { "uam2 runtime (Mesa, Rust std)", "Zlib / MIT / Apache-2.0", "https://github.com/ouncebrew/uam2" },
+            { "citra_system_archives", "GPL-2.0", "https://github.com/B3n30/citra_system_archives" },
+            { "rcheevos (RetroAchievements)", "MIT", "https://github.com/RetroAchievements/rcheevos" },
+            { "PKSM-Core (memecrypto, pcg-cpp)", "GPL-3.0 / MIT / Apache-2.0", "https://github.com/FlagBrew/PKSM-Core" },
+            { "xBRZ", "GPL-3.0", "https://sourceforge.net/projects/xbrz/" },
+            { "Dolphin ARM64 emitter", "GPL-2.0", "https://github.com/dolphin-emu/dolphin" },
+            { "devkitPro toolchain (libnx, devkitA64, newlib)", "Zlib / GPL-3.0 + GCC exception / BSD", "https://devkitpro.org" } };
+        const int nLic = (int)(sizeof lic / sizeof lic[0]);
         // (LargeUi: the licence under the name, as both on one line ran into each other.)
         const bool twoLine = LargeUi();
         auto fit = [&](std::string t, float fp, bool bold, int w) {
@@ -7228,20 +7270,23 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
         const std::string p2 = "Not affiliated with or endorsed by Nintendo, Game Freak, The Pok\xC3\xA9mon Company or the melonDS project. Pok\xC3\xA9mon is a trademark of its owners. The full licence texts are on the GitHub page.";
         auto paraH = [&](const std::string& s) { return (int)WrapLines(s, 16 * u, pw - 2 * ip).size() * (int)(24 * u) + (int)(10 * u); };
         std::vector<Blk> bl;
-        for (int i = 0; i < 6; i++)
+        for (int i = 0; i < nLic; i++)
             bl.push_back({ rh + (int)(6 * u), [&, i]() {
-                Glass::Round(c, px + ip, y, pw - 2 * ip, rh, 12 * u, 0x14FFFFFFu);
+                const LicenceRow& lr = lic[i];
+                const int rowW = pw - 2 * ip, innerW = rowW - (int)(28 * u);
+                Glass::Round(c, px + ip, y, rowW, rh, 12 * u, 0x14FFFFFFu);
                 if (twoLine)
                 {
-                    GT(c, px + ip + (int)(14 * u), y + rh * 0.36f, fit(lic[i][0], 16 * u, true, pw - 2 * ip - (int)(28 * u)), 16 * u, text, true);
-                    GT(c, px + ip + (int)(14 * u), y + rh * 0.72f, lic[i][1], 14 * u, hint, true);
+                    GT(c, px + ip + (int)(14 * u), y + rh * 0.36f, fit(lr.name, 16 * u, true, innerW), 16 * u, text, true);
+                    GT(c, px + ip + (int)(14 * u), y + rh * 0.72f, fit(lr.licence, 14 * u, true, innerW), 14 * u, hint, true);
                 }
                 else
                 {
-                GT(c, px + ip + (int)(14 * u), y + rh * 0.5f, lic[i][0], 16 * u, text, true);
-                GT(c, px + pw - ip - (int)(40 * u) - GW(lic[i][1], 15 * u, true), y + rh * 0.5f, lic[i][1], 15 * u, hint, true);
+                    const std::string lv = fit(lr.licence, 15 * u, true, (int)(innerW * 0.5f));
+                    GT(c, px + ip + (int)(14 * u), y + rh * 0.5f, fit(lr.name, 16 * u, true, innerW - (int)(40 * u) - (int)GW(lv, 15 * u, true)), 16 * u, text, true);
+                    GT(c, px + pw - ip - (int)(40 * u) - GW(lv, 15 * u, true), y + rh * 0.5f, lv, 15 * u, hint, true);
                 }
-                link(px + ip, y, pw - 2 * ip, rh, licUrl[i]);
+                link(px + ip, y, rowW, rh, lr.url);
                 y += rh + (int)(6 * u); } });
         bl.push_back({ (int)(4 * u) + paraH(p1), [&]() { y += (int)(4 * u); para(p1); } });
         bl.push_back({ (int)(78 * u), [&]() { card(px + ip, y, pw - 2 * ip, (int)(64 * u), "FONT-LICENSES.txt", open); link(px + ip, y, pw - 2 * ip, (int)(64 * u), "https://github.com/mamesj/fulldex/blob/main/frontend/fonts/FONT-LICENSES.txt"); y += (int)(78 * u); } });
@@ -8066,6 +8111,10 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
     if (Focus().dialog && Focus().dialog != 3 && ((selected >= 0 && selected < (int)games.size()) || Focus().dialog >= 8))
     {
         GlassFocus& F = Focus();
+        // Only artwork selection/search dialogs, on every version: keep their
+        // complete layout, text, spacing and touch rectangles at 60%.
+        const bool artworkDialog = F.dialog == 4 || F.dialog == 20 || (F.dialog >= 24 && F.dialog <= 28);
+        const float u = GU(c) * (artworkDialog ? 0.6f : 1.0f);
         static const Game none;
         const Game& g = selected >= 0 && selected < (int)games.size() ? games[selected] : none;
         Game own = g;
@@ -8629,6 +8678,10 @@ inline std::vector<Setting> SettingsList()
     l.push_back({ "!keys", "KEYS AND BUTTONS", { { "", "CHANGE" } }, "",
                   "GIVE ANY DS BUTTON / THE PAUSE MENU / FAST FORWARD / SWAP SCREENS / SAVE STATE / LOAD STATE ANOTHER KEY OR CONTROLLER BUTTON. GIVING ONE A KEY OR BUTTON ANOTHER ONE HAD SWAPS THE TWO. SAVE STATE STARTS AS F5 AND LOAD STATE AS F8 (NOT SET ON A CONTROLLER). ALSO IN THE PAUSE MENU (CONTROLS). THIS LIST FOLLOWS THE ONES YOU CHANGE (A PLAYS / B GOES BACK / Y OPENS THESE SETTINGS)." });
 #endif
+    l.push_back({ "!sgdb_key", "STEAMGRIDDB API KEY", { { "", "ENTER OR REMOVE" } }, "",
+                  "ENTER YOUR OWN STEAMGRIDDB API KEY. IT IS STORED AS PLAIN TEXT BESIDE FULLDEX. LEAVE IT EMPTY TO REMOVE IT." });
+    l.push_back({ "!sgdb_verify", "VERIFY STEAMGRIDDB KEY", { { "", "VERIFY" } }, "",
+                  "TEST THE SAVED KEY WITH STEAMGRIDDB. REQUIRES INTERNET. THE KEY IS NOT WRITTEN TO THE LOG." });
 #ifdef __SWITCH__
     l.push_back({ nullptr, "SAVE STATE / LOAD STATE", {}, "", "ONE QUICK SLOT PER GAME, FROM THE PAUSE MENU. CHOOSE A BUTTON FOR EACH IN KEYS AND BUTTONS (THEY START NOT SET). YOUR SAVE IN THE GAME IS SEPARATE AND STILL WORKS AS NORMAL." });
 #else
@@ -8674,6 +8727,7 @@ inline int GroupOf(const Setting& s)
     if (s.key && !strcmp(s.key,"!favourite")) return 6;
     if (s.key && !strcmp(s.key, "!saves_folder")) return 6; // (GAME LIST)
     if (s.key && !strcmp(s.key, "!roms_folder")) return 6;
+    if (s.key && (!strcmp(s.key, "!sgdb_key") || !strcmp(s.key, "!sgdb_verify"))) return 6;
     if (s.key && !strcmp(s.key, "!setup")) return 6;
     if (s.key && (!strcmp(s.key, "!folders") || !strcmp(s.key, "!states_folder") || !strcmp(s.key, "!cheats_folder") || !strcmp(s.key, "!settings_folder"))) return 6;
     if (!s.key) return !strcmp(s.name, "KEYS AND BUTTONS") ? 3 : !strcmp(s.name, "RELEASE NOTES") ? 8 : 7;
