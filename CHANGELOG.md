@@ -11,7 +11,7 @@
 - **SteamGridDB artwork on every version.** Users can enter their own SteamGridDB API key, verify or remove it, search for matching games (with the Pokémon prefix for non-hacks), choose cover art, and cache the selection locally. Credential-bearing requests disable redirects, and no downloaded artwork is bundled.
 - **Local artwork improvements.** Local PNG/JPG browsing and import, a square Fit/Crop prompt for non-square pictures (keeping the original file unchanged), 3DS SMDH icon fallback, and 60% scaling for the artwork dialogs on every version.
 - **GBA and Switch 2 fixes.** The Switch 2 GBA audio path uses SDL queued output and the direct non-invasive Emerald Repel polling helper; fallback GBA cover art is no longer embedded. Added Switch 2 wide-GPU OpenGL threading/EGL context fixes and JIT workarounds.
-- **Licences and credits.** The in-app Licences and Credits pages now list the Switch 2/3DS components and bundled third-party libraries, and correct nx-hbloader's licence to ISC.
+- **Licences and credits.** The in-app Licences and Credits pages now list the Switch 2/3DS components and bundled third-party libraries, add FFmpeg (GPL-2.0-or-later) for the 3DS player's AAC decoder, and correct nx-hbloader's licence to ISC.
 
 ## FullDex 1.8 (not released yet)
 

@@ -30,7 +30,10 @@ it into the SD-card layout at `/switch/fulldex-3ds-player/fulldex-3ds-player.nro
 
 Licences: Toronja Loader and 3dsrecomp are EUPL-1.2 (`third_party/fulldex-3ds/LICENSE`
 and `THIRD_PARTY_LICENSES.md`); the upstream checkout also carries its own `LICENSE` and
-`THIRD_PARTY_LICENSES.md`. No game files are included.
+`THIRD_PARTY_LICENSES.md`. The player links FFmpeg's libavcodec/libavutil for AAC audio;
+devkitPro's `switch-ffmpeg` package (FFmpeg 7.1.x) is built with `--enable-gpl` and is
+GPL-2.0-or-later, and the build also accepts a user-supplied Switch FFmpeg build.
+No game files are included.
 
 Environment overrides for local development:
 
