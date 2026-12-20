@@ -32,16 +32,23 @@ It then fetches pinned upstream revisions and builds them from source:
 - `drako3d 0.5.1` — commit `7ee3311e…`, producing `libdrako3d.a` and `include/drako3d.h`
 - `uam2 0.1.0` — commit `57adc810…`, the Switch 2 shader compiler
 
+It also prepares the shared GBA dependency (pinned mGBA source and widescreen patches)
+in `build-gba-work/` using `tools/gba/setup_deps.sh` (`--no-gba` skips this).
+
 The generated `build-switch2-deps/env.sh` sets `SSR_UAM`, `SSR_DEKO3D_LIB`,
-`SSR_DRAKO_INCLUDE` and `SSR_DRAKO3D_LICENSE`. Existing environment variables take
-precedence. `setup_deps.sh` requires network access and `sudo` for the system/devkitPro
-package steps. Its options are:
+`SSR_DRAKO_INCLUDE`, `SSR_DRAKO3D_LICENSE` and `GBAW_WORK`. Existing environment
+variables take precedence. `setup_deps.sh` requires network access and `sudo` for the
+system/devkitPro package steps. Its options are:
 
 ```bash
 bash tools/switch2/setup_deps.sh --jobs 3
 bash tools/switch2/setup_deps.sh --deps-dir /path/to/deps
 bash tools/switch2/setup_deps.sh --no-packages   # packages already installed; only fetch/build deps
+bash tools/switch2/setup_deps.sh --no-gba        # do not pre-fetch the GBA dependency
 ```
+
+For a custom `--deps-dir`, set `FULLDEX_SWITCH2_ENV=/path/to/deps/env.sh` (or
+`FULLDEX_SWITCH2_DEPS=/path/to/deps`) when running `tools/switch2/build.sh`.
 
 If you prefer to provide the dependencies manually instead of using the script, set:
 
@@ -64,9 +71,10 @@ export SSR_DRAKO3D_LICENSE=/path/to/drako3d/LICENSE
 - `glad` is installed by `setup_deps.sh`; when it is missing from the devkitPro portlibs,
   `build_player.sh` also builds pinned `devkitPro/switch-glad` into `build-3ds-player/`
   automatically.
-- Linux, Git, CMake, Ninja, Python 3 with Pillow. The first build fetches the pinned mGBA
-  checkout into `build-gba-work/mgba` (or `$GBAW_WORK`), Toronja Loader v0.2.1 for the
-  player, and function symbols for the ROM-free tables.
+- Linux, Git, CMake, Ninja, Python 3 with Pillow. `setup_deps.sh` fetches the pinned mGBA
+  checkout into `build-gba-work/mgba` (or `$GBAW_WORK`); the first build also fetches it,
+  along with Toronja Loader v0.2.1 for the player and the function symbols for the
+  ROM-free tables, if setup was skipped.
 
 No game ROM is required for the all-games build.
 

@@ -29,6 +29,11 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$HERE"
+envfile="${FULLDEX_ANDROID_ENV:-${FULLDEX_ANDROID_DEPS:-$HERE/build-android-deps}/env.sh}"
+if [ -f "$envfile" ]; then
+    # shellcheck disable=SC1090
+    . "$envfile"
+fi
 ROM="${1:-}"
 SDK="${ANDROID_SDK:-$HOME/android-sdk}"
 NDK="$SDK/ndk/27.2.12479018"
@@ -108,7 +113,7 @@ python3 tools/shift_table.py --all "$FUNCS"
 cp tools/regions/*.txt "$FUNCS/"
 python3 tools/regions/package_profiles.py --funcs "$FUNCS" --portable "$HERE/build-gen-tables/rc_portable.cpp"
 
-DEPS="$HERE/build-android-deps"
+DEPS="${FULLDEX_ANDROID_DEPS:-$HERE/build-android-deps}"
 if [ ! -f "$DEPS/$SDL_NAME/CMakeLists.txt" ]; then
     say "$SDL_NAME's source"
     mkdir -p "$DEPS"
@@ -119,6 +124,13 @@ if [ ! -f "$DEPS/$SDL_NAME/CMakeLists.txt" ]; then
 fi
 
 STRIP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+GBA_WORK="${GBAW_WORK:-$HOME/pokemon-gba-wide}"
+GBA_CMAKE=()
+if [ -n "${SSR_GBA_DIR:-}" ]; then
+    GBA_CMAKE+=(-DGBAW_WORK="$GBA_WORK")
+    [ -n "${GBAW_MGBA:-}" ] && GBA_CMAKE+=(-DGBAW_MGBA="$GBAW_MGBA")
+    [ -n "${GBAW_PATCHES:-}" ] && GBA_CMAKE+=(-DGBAW_PATCHES="$GBAW_PATCHES")
+fi
 FILES=()
 for abi in $ABIS; do
     ARGS=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"
@@ -136,7 +148,7 @@ for abi in $ABIS; do
     # the building machine's AVX2.
     cmake -S . -B "build-android-all-$abi" "${ARGS[@]}" -DSDL2_DIR="$SDL_PREFIX/lib/cmake/SDL2" \
         -DSSR_JIT=ON -DSSR_POKEMON_HUB=ON -DFULLDEX_RELAY_URL="$FULLDEX_RELAY_URL" -DFULLDEX_GOOGLE_CLIENT_FILE="$FULLDEX_GOOGLE_CLIENT_FILE" -DSSR_PC_ALL_GAMES=ON -DSSR_PNG=OFF -DSSR_GPU3D=OFF -DSSR_PORTABLE_X86=ON \
-        -DSSR_GENERATED_DIR="$HERE/build-gen-tables" -DSSR_PC_ART="$ART" -DSSR_GBA_DIR="${SSR_GBA_DIR:-}" >/dev/null
+        -DSSR_GENERATED_DIR="$HERE/build-gen-tables" -DSSR_PC_ART="$ART" -DSSR_GBA_DIR="${SSR_GBA_DIR:-}" ${GBA_CMAKE[@]+"${GBA_CMAKE[@]}"} >/dev/null
     ninja -C "build-android-all-$abi" ssrecomp
     mkdir -p "build-android-dist/lib/$abi"
     "$STRIP" -o "build-android-dist/lib/$abi/libmain.so" "build-android-all-$abi/libmain.so"
@@ -147,9 +159,8 @@ for f in "$FUNCS"/*.txt; do FILES+=("assets/funcs/$(basename "$f")=$f"); done
 # The licences: this program's (GPL-3) and, with the GBA games built in, mGBA's (MPL-2.0).
 FILES+=("assets/LICENSE.txt=$HERE/LICENSE")
 FILES+=("assets/LICENSE-Noto.txt=$HERE/LICENSE-Noto.txt")
-GBA_WORK="${GBAW_WORK:-$HOME/pokemon-gba-wide}"
 if [ -n "${SSR_GBA_DIR:-}" ]; then
-    [ -f "$GBA_WORK/mgba/LICENSE" ] || fail "no mGBA in $GBA_WORK (Pokemon GBA Widescreen's setup.sh makes it; GBAW_WORK if elsewhere)"
+    [ -f "$GBA_WORK/mgba/LICENSE" ] || fail "no mGBA in $GBA_WORK (run tools/gba/setup_deps.sh, or set GBAW_WORK to a prepared work folder)"
     FILES+=("assets/LICENSE-mGBA.txt=$GBA_WORK/mgba/LICENSE")
 fi
 

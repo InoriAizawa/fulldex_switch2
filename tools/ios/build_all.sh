@@ -20,6 +20,11 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$HERE"
+envfile="${FULLDEX_IOS_ENV:-${FULLDEX_IOS_DEPS:-$HERE/build-ios-deps}/env.sh}"
+if [ -f "$envfile" ]; then
+    # shellcheck disable=SC1090
+    . "$envfile"
+fi
 TABLES="$(cd "${1:?which tables folder? tools/ios/build_all.sh TABLES [ART] [ICON]}" && pwd)"
 # GBA games, when the inputs packed them (gba.env) or the caller set SSR_GBA_DIR.
 if [ -z "${SSR_GBA_DIR:-}" ] && [ -f "$(dirname "$TABLES")/gba.env" ]; then
@@ -102,6 +107,7 @@ OPTS+=(${ONLINE[@]+"${ONLINE[@]}"})
 if [ -n "${SSR_GBA_DIR:-}" ]; then
     [ -f "$SSR_GBA_DIR/frontend/embed.h" ] || fail "SSR_GBA_DIR: not Pokemon GBA Widescreen: $SSR_GBA_DIR"
     OPTS+=(-DSSR_GBA_DIR="$SSR_GBA_DIR")
+    [ -n "${GBAW_WORK:-}" ] && OPTS+=(-DGBAW_WORK="$GBAW_WORK")
     [ -n "${GBAW_MGBA:-}" ] && OPTS+=(-DGBAW_MGBA="$GBAW_MGBA")
     [ -n "${GBAW_PATCHES:-}" ] && OPTS+=(-DGBAW_PATCHES="$GBAW_PATCHES")
     say "GBA games too: $SSR_GBA_DIR"
@@ -126,7 +132,7 @@ cp frontend/fonts/FONT-LICENSES.txt "$APP/FONT-LICENSES.txt"
 GBA_DOCS=""
 if [ -n "${SSR_GBA_DIR:-}" ]; then
     MGBA_SRC="${GBAW_MGBA:-${GBAW_WORK:-$HOME/pokemon-gba-wide}/mgba}"
-    [ -f "$MGBA_SRC/LICENSE" ] || fail "no mGBA licence in $MGBA_SRC (GBAW_MGBA, or Pokemon GBA Widescreen's setup.sh)"
+    [ -f "$MGBA_SRC/LICENSE" ] || fail "no mGBA licence in $MGBA_SRC (run tools/gba/setup_deps.sh, or set GBAW_WORK/GBAW_MGBA)"
     cp "$MGBA_SRC/LICENSE" "$APP/LICENSE-mGBA.txt"
     # So a .gba opened from the Files app is handed to this app.
     GBA_DOCS="<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Game Boy Advance ROM</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>com.github.mamesj.gba-rom</string></array></dict></array>

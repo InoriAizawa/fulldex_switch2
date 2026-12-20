@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Pull and configure Apple build prerequisites on macOS without putting any
+# third-party programs in this repository.
+#
+#   bash tools/apple/setup_deps.sh mac|ios [--deps-dir DIR] [--no-packages] [--no-gba]
+#
+# Verifies Xcode/SDK tools, installs CMake 3.21-3.x and Ninja into a local venv
+# when they are missing (falling back to Homebrew), fetches the pinned mGBA
+# checkout and widescreen patches into build-gba-work/, and writes
+# build-{mac,ios}-deps/env.sh, which tools/{mac,ios}/build_all.sh load
+# automatically. SDL2 and libpng are fetched by CMake at build time.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+target=""
+deps_override=""
+install_deps=1
+prepare_gba=1
+
+usage() {
+    echo "usage: $0 mac|ios [--deps-dir DIR] [--no-packages] [--no-gba]"
+}
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        mac|ios)
+            [ -z "$target" ] || { echo "Only one target can be set up at a time" >&2; exit 2; }
+            target="$1"; shift ;;
+        --deps-dir) deps_override="${2:?--deps-dir needs a path}"; shift 2 ;;
+        --no-packages) install_deps=0; shift ;;
+        --no-gba) prepare_gba=0; shift ;;
+        -h|--help) awk 'NR > 1 && /^set -euo pipefail$/ { exit } NR > 1 { print }' "$0"; exit 0 ;;
+        *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+[ -n "$target" ] || { usage >&2; exit 2; }
+
+deps="${deps_override:-${FULLDEX_APPLE_DEPS:-$root/build-$target-deps}}"
+say() { printf '\n== %s\n' "$*"; }
+fail() { printf '\nerror: %s\n' "$*" >&2; exit 1; }
+
+[ "$(uname -s)" = "Darwin" ] || fail "$target builds must be set up on macOS (this is $(uname -s))"
+mkdir -p "$deps"
+deps="$(cd "$deps" && pwd)"
+
+say "Checking Xcode and SDK"
+command -v xcode-select >/dev/null 2>&1 || fail "Xcode command-line tools are not installed (run xcode-select --install)"
+xcode-select -p >/dev/null 2>&1 || fail "Xcode command-line tools are not installed (run xcode-select --install)"
+if [ "$target" = mac ]; then
+    xcrun --sdk macosx --show-sdk-path >/dev/null 2>&1 || fail "the macOS SDK was not found; install/select Xcode"
+else
+    command -v xcodebuild >/dev/null 2>&1 || fail "Full Xcode is required to build for iOS (install Xcode, then select it with xcode-select)"
+    xcodebuild -version >/dev/null 2>&1 || fail "Xcode is not usable; select it with xcode-select"
+    xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1 || fail "the iOS device SDK was not found in Xcode"
+fi
+
+missing=()
+for tool in git python3 codesign xcrun lipo strip ditto zip plutil; do
+    command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+done
+if [ "${#missing[@]}" != 0 ]; then
+    echo "Missing macOS tools: ${missing[*]}" >&2
+    fail "Install Xcode command-line tools (xcode-select --install) and retry"
+fi
+
+cmake_ok() {
+    command -v cmake >/dev/null 2>&1 || return 1
+    local v major minor
+    v="$(cmake --version 2>/dev/null | head -1 | awk '{print $3}')"
+    [[ "$v" =~ ^([0-9]+)\.([0-9]+) ]] || return 1
+    major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"
+    [ "$major" -eq 3 ] && [ "$minor" -ge 21 ]
+}
+tools_ok() { cmake_ok && command -v ninja >/dev/null 2>&1; }
+
+if ! tools_ok; then
+    if [ "$install_deps" = 1 ]; then
+        say "Installing CMake 3.21-3.x and Ninja into $deps/venv"
+        python3 -m venv "$deps/venv" >/dev/null 2>&1 || true
+        if [ -x "$deps/venv/bin/python" ]; then
+            "$deps/venv/bin/python" -m pip install -q --upgrade pip || true
+            "$deps/venv/bin/python" -m pip install -q 'cmake>=3.21,<4' ninja || true
+        fi
+        if [ -d "$deps/venv/bin" ]; then
+            export PATH="$deps/venv/bin:$PATH"
+        fi
+        if ! tools_ok && command -v brew >/dev/null 2>&1; then
+            say "Falling back to Homebrew for CMake/Ninja"
+            brew install cmake ninja
+        fi
+    fi
+fi
+if ! tools_ok; then
+    echo "CMake 3.21-3.x and Ninja are required." >&2
+    cat >&2 <<EOF
+Install them with one of:
+  python3 -m venv build-${target}-deps/venv
+  build-${target}-deps/venv/bin/pip install 'cmake>=3.21,<4' ninja
+  export PATH="\$PWD/build-${target}-deps/venv/bin:\$PATH"
+  brew install cmake ninja
+or rerun this script without --no-packages.
+EOF
+    exit 1
+fi
+
+path_dirs=()
+add_path_dir() {
+    local d="$1" existing
+    [ -n "$d" ] || return 0
+    for existing in ${path_dirs[@]+"${path_dirs[@]}"}; do
+        [ "$existing" = "$d" ] && return 0
+    done
+    path_dirs+=("$d")
+}
+if [ -d "$deps/venv/bin" ]; then
+    add_path_dir "$deps/venv/bin"
+fi
+for tool in cmake ninja; do
+    d="$(dirname "$(command -v "$tool")")"
+    case "$d" in
+        /usr/bin|/bin) ;;
+        *) add_path_dir "$d" ;;
+    esac
+done
+
+gba_work="${GBAW_WORK:-$root/build-gba-work}"
+if [ "$prepare_gba" = 1 ]; then
+    bash "$root/tools/gba/setup_deps.sh" --work "$gba_work"
+    gba_work="$(cd "$gba_work" && pwd)"
+fi
+
+envfile="$deps/env.sh"
+{
+    echo "# Generated by tools/apple/setup_deps.sh"
+    for d in ${path_dirs[@]+"${path_dirs[@]}"}; do
+        printf 'case ":$PATH:" in *":%s:"*) ;; *) PATH=%q":$PATH" ;; esac\n' "$d" "$d"
+    done
+    [ "${#path_dirs[@]}" -eq 0 ] || echo 'export PATH'
+    if [ "$prepare_gba" = 1 ]; then
+        printf '[ "${GBAW_WORK+x}" ] || GBAW_WORK=%q\n' "$gba_work"
+        echo 'export GBAW_WORK'
+        printf '[ "${SSR_GBA_DIR+x}" ] || SSR_GBA_DIR=%q\n' "$root/gba"
+        echo 'export SSR_GBA_DIR'
+    fi
+} > "$envfile"
+
+say "Done"
+echo "Environment written to $envfile"
+echo "(tools/$target/build_all.sh loads build-$target-deps/env.sh automatically; for another folder set FULLDEX_$(echo "$target" | tr '[:lower:]' '[:upper:]')_ENV=$envfile)"
+echo "Now run: tools/$target/build_all.sh <TABLES> [ART] [ICON]"
+echo "TABLES come from the PC build (build-gen-tables). SDL2/libpng are fetched by CMake."

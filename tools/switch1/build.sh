@@ -3,6 +3,12 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
+# setup_deps.sh writes the dependency paths here; user-provided variables win.
+envfile="${FULLDEX_SWITCH1_ENV:-${FULLDEX_SWITCH1_DEPS:-$root/build-switch1-deps}/env.sh}"
+if [ -f "$envfile" ]; then
+    # shellcheck disable=SC1090
+    . "$envfile"
+fi
 export SSR_SWITCH2=0
 export SSR_POKEMON_HUB="${SSR_POKEMON_HUB:-ON}"
 export SSR_GBA_DIR="${SSR_GBA_DIR:-$root/gba}"

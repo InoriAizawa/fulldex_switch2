@@ -35,17 +35,34 @@ guide see [`README.md`](../README.md); the rules every change follows are at the
 Common: Linux or WSL2 (Ubuntu 24.04), Git, CMake, Ninja, Python 3, curl, SDL2 development
 headers, libpng, zlib.
 
+Every platform has a setup script that installs or verifies its prerequisites, pulls pinned
+dependencies into git-ignored `build-*` folders (never into the repository), and writes an
+`env.sh` where paths are needed. The build entry points load these automatically:
+
+- PC: `tools/pc/setup_deps.sh`
+- Android: `tools/android/setup_deps.sh`
+- Mac and iOS (on macOS): `tools/mac/setup_deps.sh`, `tools/ios/setup_deps.sh`
+- Switch 1 and Switch 2: `tools/switch1/setup_deps.sh`, `tools/switch2/setup_deps.sh`
+- GBA dependency (shared): `tools/gba/setup_deps.sh`
+
+Each setup script accepts `--no-packages` to skip system/devkitPro package installation when
+those are already present, and the platform scripts support `--no-gba` where GBA is optional.
+They require network access for downloads. No third-party program or binary is vendored in the
+repository.
+
 - Windows target: MinGW-w64 (`g++-mingw-w64-x86-64-posix`); with `SSR_3DS_WIN_DIR`, Ultra Sun and
   Ultra Moon's add-on also needs `glslang-tools` and `libvulkan-dev` (left out with a note without them)
 - Linux AppImage: `zsync`, Python Pillow (`python3-pil`); `appimagetool` is fetched by the script
 - Linux ARM64: `g++-aarch64-linux-gnu`, `patchelf`
 - Android: Android SDK with `build-tools;34.0.0`, `platforms;android-34`,
-  `ndk;27.2.12479018`, JDK 17, `python3-pil`
-- GBA: the patched mGBA and wide patches (see below); the Switch scripts fetch these
-  automatically
+  `ndk;27.2.12479018`, JDK 17, `python3-pil`; `tools/android/setup_deps.sh` installs the SDK
+  command-line tools and packages under `~/android-sdk` (or `$ANDROID_SDK`) for you
+- GBA: mGBA at the pinned commit plus the widescreen patches, prepared by
+  `tools/gba/setup_deps.sh` (or automatically by the platform setup scripts and Switch builds)
 - Switch 1: devkitPro with `switch-dev`, `switch-sdl2`, `switch-curl`, `switch-zlib`,
-  `switch-ffmpeg` (required for the 3DS player's AAC decoder) and the EGL/Mesa portlibs
-  (Docker fallback exists for single-game builds, not the all-games build)
+  `switch-mesa`, `switch-glad`, `switch-ffmpeg` (required for the 3DS player's AAC decoder)
+  and the EGL/Mesa portlibs (Docker fallback exists for single-game builds, not the all-games
+  build)
 - Switch 2: the ouncebrew Switch 2 devkit installed into devkitPro (`libounce`, `kaiHEN`,
   Switch 2 portlibs/OunceVK), plus a separately built Switch 2 **drako3d** library/headers and
   **uam2** shader compiler; see [Switch 2 build](#switch-2-build)
@@ -107,6 +124,21 @@ generator, runtime and ROM layouts behind the single-game path.
 
 ## DS / PC build
 
+Prepare the host packages and the shared GBA dependency on Debian/Ubuntu (or run with
+`--no-packages` if the packages are already installed):
+
+```bash
+tools/pc/setup_deps.sh
+```
+
+The setup script accepts `--target all|both|linux|windows|linux-arm64` (default `all`; `both`
+matches `build_all.sh`'s Linux x86_64 + Windows pair), `--deps-dir DIR`, `--no-packages` and
+`--no-gba`. It fetches mGBA and the widescreen patches into `build-gba-work/` and writes
+`build-pc-deps/env.sh` with `GBAW_WORK` and `SSR_GBA_DIR=gba`; `tools/pc/build_all.sh` loads it
+automatically (override with `FULLDEX_PC_ENV`, or relocate the dependency folder with
+`FULLDEX_PC_DEPS`). SDL2 and AppImage tooling are fetched by the build into
+`build-pc-deps/` with pinned checksums.
+
 ```bash
 tools/pc/build_all.sh linux        "<your SoulSilver US.nds>"
 tools/pc/build_all.sh windows      "<your SoulSilver US.nds>"
@@ -131,8 +163,11 @@ Optional environment variables:
 - `SSR_PC_ART=<folder>`: game-list box art, `<code>.jpg` (IREO, IRBO, IPGE …)
 - `SSR_PC_ICON=<file.ico>`: Windows icon
 - `SSR_LINUX_ICON=<file>`: AppImage icon
-- `SSR_GBA_DIR=<path>`: include the GBA games
-- `GBAW_WORK=<path>`: the GBA work folder (default `$HOME/pokemon-gba-wide`)
+- `SSR_GBA_DIR=<path>`: include the GBA games (set to `gba` by `tools/pc/setup_deps.sh`; set it
+  empty to build DS-only)
+- `GBAW_WORK=<path>`: the GBA work folder (default `$HOME/pokemon-gba-wide` for a manual build,
+  or `build-gba-work` when written by `tools/pc/setup_deps.sh`)
+- `GBAW_MGBA=<path>` / `GBAW_PATCHES=<path>`: override the mGBA checkout and patches separately
 - `SSR_POKEMON_HUB=ON`: the Hub's cloud saves and Pokémon moving
 - `FULLDEX_RELAY_URL=<url>`: the theme Gallery relay
 - `FULLDEX_GOOGLE_CLIENT_FILE=<file>`: the Google sign-in client, two lines; **never commit it**
@@ -150,33 +185,33 @@ The GBA player source is `gba/` (mGBA with `patches/mgba-wide.patch`, the player
 > The release builds point `SSR_GBA_DIR` at this folder.
 > Not included: the games' box art (`art/*.jpg`, Nintendo's artwork).
 
-Prepare the work folder:
+Prepare the work folder with the shared helper (no third-party source is committed):
 
 ```bash
-SRC="$PWD/gba"
-WORK="$HOME/pokemon-gba-wide"
-git init -q "$WORK/mgba"
-git -C "$WORK/mgba" remote add origin https://github.com/mgba-emu/mgba.git
-git -C "$WORK/mgba" fetch -q --depth 1 origin "$(tr -d '[:space:]' < "$SRC/patches/mgba.commit")"
-git -C "$WORK/mgba" checkout -q --force FETCH_HEAD
-git -C "$WORK/mgba" apply "$SRC/patches/mgba-wide.patch"
-mkdir -p "$WORK/build/patches"
-cp "$SRC"/wide-patches/*.ips "$SRC"/wide-patches/*.safety "$WORK/build/patches"/
+bash tools/gba/setup_deps.sh [--work DIR]
 ```
 
-Then build with `SSR_GBA_DIR="$SRC"`. The CMake checks:
+The default work folder is `$GBAW_WORK`, or `build-gba-work/` in the repository. The helper
+fetches the committed mGBA revision, applies `gba/patches/mgba-wide.patch`, and copies
+`gba/wide-patches/` into `DIR/build/patches/`. It is idempotent and refuses to overwrite a
+non-mGBA checkout or a checkout at another revision. The platform `setup_deps.sh` scripts call
+it automatically and write `GBAW_WORK`/`SSR_GBA_DIR` into their `env.sh`.
 
-- `$HOME/pokemon-gba-wide/mgba/include/mgba/internal/gba/video.h`
-- `$HOME/pokemon-gba-wide/build/patches/<game>-wide.ips`
+Then build with `SSR_GBA_DIR="$PWD/gba"` (or rely on the setup script's env). The CMake
+checks:
+
+- `$GBAW_WORK/mgba/include/mgba/internal/gba/video.h`
+- `$GBAW_WORK/build/patches/<game>-wide.ips`
 
 Override with `GBAW_WORK`, `GBAW_MGBA`, `GBAW_PATCHES`.
 
 ### Container gotcha
 
-CMake uses `$ENV{HOME}/pokemon-gba-wide`. If you mount the work folder elsewhere (e.g.
-`/gba-work`), create it at the expected path inside the container, or pass `GBAW_WORK`,
-`GBAW_MGBA` and `GBAW_PATCHES`. An empty `SSR_GBA_DIR` silently produces a DS-only build
-(or APK).
+For a manual build CMake defaults to `$ENV{HOME}/pokemon-gba-wide`; the setup scripts write a
+repo-local `build-gba-work` path into `env.sh` and the build scripts pass it to CMake. If you
+mount the work folder elsewhere (e.g. `/gba-work`), create it at the expected path inside the
+container, or pass `GBAW_WORK`, `GBAW_MGBA` and `GBAW_PATCHES`. An empty `SSR_GBA_DIR` produces
+a DS-only build (or APK).
 
 ## Full release build (PC)
 
@@ -214,7 +249,25 @@ available, leave `SSR_3DS_LINUX_KIT` out; the rest of the release is unaffected.
 
 ## Android build
 
+Prepare the JDK/Pillow packages and Android SDK/NDK once:
+
 ```bash
+bash tools/android/setup_deps.sh
+```
+
+`setup_deps.sh` installs host packages on Debian/Ubuntu, downloads Google's pinned
+command-line tools (SHA-1 verified), installs `platform-tools`, `platforms;android-34`,
+`build-tools;34.0.0` and `ndk;27.2.12479018` into `$ANDROID_SDK` (default `~/android-sdk`),
+fetches the GBA dependency into `build-gba-work/`, and writes `build-android-deps/env.sh`
+with `ANDROID_SDK`, `GBAW_WORK` and `SSR_GBA_DIR`. `tools/android/build_all.sh` (and the
+Android test build scripts) load it automatically. Options: `--sdk-dir DIR`, `--deps-dir DIR`,
+`--no-packages`, `--no-gba`; override the env path with `FULLDEX_ANDROID_ENV` or
+`FULLDEX_ANDROID_DEPS`. SDL2's source is fetched by the build into `build-android-deps/`
+with its pinned checksum.
+
+```bash
+tools/android/build_all.sh "<your SoulSilver US.nds>"
+# or explicitly, overriding the saved SDK path:
 ANDROID_SDK=/opt/android-sdk tools/android/build_all.sh "<your SoulSilver US.nds>"
 ```
 
@@ -228,7 +281,8 @@ Optional:
   updates signed with the same key
 - `SSR_ANDROID_ICON=<png>`: launcher icon
 - `SSR_PC_ART=<folder>`: game-list art
-- `SSR_GBA_DIR=<path>`: include GBA
+- `SSR_GBA_DIR=<path>`: include GBA (set to `gba` by the setup env; empty for DS-only)
+- `GBAW_WORK=<path>`: the GBA work folder (setup default `build-gba-work`)
 
 The first start asks for the ROM folder (uses Android's file access); saves live in a `saves`
 folder inside it.
@@ -236,7 +290,20 @@ folder inside it.
 ## Apple builds
 
 Both need a Mac, and both consume the `build-gen-tables/` folder produced by the PC build
-(addresses only; no ROM is needed on the Mac):
+(addresses only; no ROM is needed on the Mac). Prepare Xcode/SDK tools, CMake 3.21-3.x and
+Ninja (installed into `build-{mac,ios}-deps/venv` when missing, with Homebrew as fallback) and
+the shared GBA dependency once per target:
+
+```bash
+bash tools/mac/setup_deps.sh
+bash tools/ios/setup_deps.sh
+```
+
+Each setup script verifies the SDK (`iphoneos` requires full Xcode for iOS), fetches mGBA and
+the widescreen patches into `build-gba-work/`, and writes `build-{mac,ios}-deps/env.sh` with
+`PATH`, `GBAW_WORK` and `SSR_GBA_DIR`. The build scripts load that file automatically
+(`FULLDEX_MAC_ENV`/`FULLDEX_IOS_ENV` overrides; options `--deps-dir`, `--no-packages`,
+`--no-gba`). CMake still fetches SDL2 and libpng (pinned source) at configure time.
 
 ```bash
 tools/mac/build_all.sh build-gen-tables [art-folder] [icon]
@@ -245,16 +312,27 @@ tools/ios/build_all.sh build-gen-tables [art-folder] [icon]
 
 The Mac build writes `build-mac-dist/pokemon-ds-wide-pc-macos-<arm64|x86_64>.zip`; the iOS
 build writes `build-ios-dist/pokemon-ds-wide-ios.ipa` (unsigned, for sideloading).
-`tools/apple/fetch_gba.sh` prepares the GBA work folder on Apple hosts. CI runs the compile
-checks; see `.github/workflows/mac.yml` and `ios.yml`.
+`tools/apple/fetch_gba.sh` remains the release-input helper for CI's packed `gba/` folder and
+writes `gba.env` beside the tables. CI runs the compile checks; see
+`.github/workflows/mac.yml` and `ios.yml`.
 
 ## Switch 1 build
 
-The ROM-free all-games Switch 1 release is built with its own entry point:
+The ROM-free all-games Switch 1 release is built with its own entry point. Prepare the
+devkitPro packages, host tools and GBA dependency once:
 
 ```bash
+bash tools/switch1/setup_deps.sh
 bash tools/switch1/build.sh
 ```
+
+`setup_deps.sh` installs devkitPro packages (`switch-dev`, `switch-sdl2`, `switch-curl`,
+`switch-zlib`, `switch-mesa`, `switch-glad`, `switch-ffmpeg`), installs host packages on
+Debian/Ubuntu, verifies the Switch FFmpeg AAC decoder, fetches the pinned mGBA checkout and
+patches into `build-gba-work/`, and writes `build-switch1-deps/env.sh` (`DEVKITPRO`,
+`GBAW_WORK`, and custom FFmpeg include/lib paths if set). `tools/switch1/build.sh` loads it
+automatically (`FULLDEX_SWITCH1_ENV`/`FULLDEX_SWITCH1_DEPS` overrides; options `--deps-dir`,
+`--no-packages`). Without setup, the build still fetches mGBA itself on its first run.
 
 Prerequisites: Linux or WSL2, Git, CMake, Ninja, Python 3 with Pillow, and devkitPro with
 Switch 1 development (`switch-dev`, `switch-sdl2`, `switch-curl`, `switch-zlib`,
@@ -306,8 +384,10 @@ bash tools/switch2/build.sh
 runs `ouncebrew/ounce-devkit`'s `install.sh` (`libounce`, `libkaihen`, `OunceVK`), installs
 the host packages needed for `drakotools`/`uam2` on Debian/Ubuntu, then builds pinned
 drakotools, drako3d 0.5.1 and uam2 0.1.0 into the git-ignored `build-switch2-deps/` tree.
+It also fetches the shared GBA dependency into `build-gba-work/` (skip with `--no-gba`).
 It requires network access and `sudo` for the package installs. It writes
-`build-switch2-deps/env.sh`, which `tools/switch2/build.sh` loads automatically. Use
+`build-switch2-deps/env.sh`, which `tools/switch2/build.sh` loads automatically
+(`FULLDEX_SWITCH2_ENV`/`FULLDEX_SWITCH2_DEPS` overrides a custom folder). Use
 `--no-packages` when the system/devkitPro packages are already installed, or
 `--jobs N`/`--deps-dir DIR` to adjust the build. See
 [`tools/switch2/README.md`](../tools/switch2/README.md) for the pinned revisions and the
@@ -324,8 +404,9 @@ Prerequisites in short:
 - `SSR_DEKO3D_LIB`: the Switch 2 `libdrako3d.a` library.
 - `SSR_DRAKO_INCLUDE`: the folder containing `drako3d.h`.
 - `SSR_DRAKO3D_LICENSE`: drako3d's `LICENSE` (defaults to the generated deps tree).
-- Linux, Git, CMake, Ninja, and Python 3 with Pillow. The first run fetches the pinned mGBA
-  checkout into `build-gba-work/mgba` (or `$GBAW_WORK`) and applies its patches.
+- Linux, Git, CMake, Ninja, and Python 3 with Pillow. `setup_deps.sh` fetches the pinned mGBA
+  checkout into `build-gba-work/mgba` (or `$GBAW_WORK`); the build also fetches it on its first
+  run when setup was skipped.
 - devkitPro's `switch-ffmpeg` package is required for the FullDex 3DS player's AAC decoder.
   A local FFmpeg build can be supplied through `THREEDS_NX_EXTRA_INCLUDE` and
   `THREEDS_NX_EXTRA_LIBDIR`; the player build fails if its `libavcodec.a` has no
@@ -505,9 +586,14 @@ when GBA is built in, `LICENSE-SDL2.txt` for the shipped SDL2, and the font lice
 - **AppImage step fails on Pillow or zsync**: install `python3-pil` and `zsync`.
 - **Build says the ROM is not SoulSilver**: the header at offset 12 must be `IPGE`.
 - **Two builds fight over `index.lock`**: only run one `build_all.sh` at a time.
-- **GBA silently missing**: `SSR_GBA_DIR` was empty or the mGBA work folder was not at
-  `$HOME/pokemon-gba-wide` (or `GBAW_WORK`); the Switch scripts default to
-  `build-gba-work/` and fetch mGBA automatically.
+- **GBA silently missing**: `SSR_GBA_DIR` was empty or the mGBA work folder had no `mgba/LICENSE`.
+  Run `tools/gba/setup_deps.sh` or the platform `setup_deps.sh`, or set `GBAW_WORK` to a
+  prepared work folder; the Switch builds default to `build-gba-work/` and fetch mGBA
+  automatically.
+- **A custom setup folder is not picked up**: set the platform's env override
+  (`FULLDEX_PC_ENV`, `FULLDEX_ANDROID_ENV`, `FULLDEX_MAC_ENV`, `FULLDEX_IOS_ENV`,
+  `FULLDEX_SWITCH1_ENV`, `FULLDEX_SWITCH2_ENV`) to the generated `env.sh`, or move the setup
+  folder to the default `build-*-deps/` location.
 - **Switch 2 build cannot find uam2 or drako3d**: set `SSR_UAM`, `SSR_DEKO3D_LIB` and
   `SSR_DRAKO_INCLUDE`; see [Switch 2 build](#switch-2-build).
 - **Two Switch builds mix objects**: keep `build-switch-all/` (Switch 1) and
@@ -570,15 +656,18 @@ python3 tests/native_smoke.py --build-dir /tmp/ssrecomp-smoke
 python3 tools/localisation/generate_translations.py --check
 python3 tools/localisation/generate_guide_translations.py --check
 
-# Switch 1 / Switch 2 ROM-free all-games builds
+# Switch 1 / Switch 2 ROM-free all-games builds (after their setup_deps.sh)
 tools/switch1/build.sh
-SSR_UAM=... SSR_DEKO3D_LIB=... SSR_DRAKO_INCLUDE=... tools/switch2/build.sh
+bash tools/switch2/build.sh
 
-# PC all-games (one of windows | linux | linux-arm64 | both)
+# PC all-games (one of windows | linux | linux-arm64 | both), after tools/pc/setup_deps.sh
 tools/pc/build_all.sh linux "<path-to-soulsilver-us.nds>"
 
-# Android (SDK with build-tools 34.0.0, platform android-34, NDK 27.2.12479018, JDK 17, Pillow)
-ANDROID_SDK=/opt/android-sdk tools/android/build_all.sh "<path-to-soulsilver-us.nds>"
+# Android (after tools/android/setup_deps.sh installs the SDK/NDK and writes env.sh)
+tools/android/build_all.sh "<path-to-soulsilver-us.nds>"
+
+# GBA dependency only (into build-gba-work/ or --work DIR)
+tools/gba/setup_deps.sh
 
 # Single-game native executable
 ./setup.sh --deps --rom "<path-to-your-rom.nds>"
@@ -621,7 +710,8 @@ implying it passed.
 | `gen/` | Generated single-game tables and recompiled code (git-ignored) |
 | `layouts/` | ROM layouts used by `tools/recomp.py` |
 | `localisation/` | Translation catalogues and their README |
-| `tools/pc/`, `tools/android/`, `tools/apple/`, `tools/mac/`, `tools/ios/`, `tools/switch/` | Platform builds and packaging |
+| `tools/pc/`, `tools/android/`, `tools/apple/`, `tools/mac/`, `tools/ios/`, `tools/switch/` | Platform builds and packaging (and their `setup_deps.sh` scripts) |
+| `tools/gba/` | Shared GBA dependency setup helper (`setup_deps.sh`) |
 | `tools/soulsilver/`, `tools/bw1/`, `tools/bw2/`, `tools/platinum/`, `tools/regions/` | Table and per-game address generation |
 | `tools/localisation/` | Translation and font generators |
 | `tools/updater/` | Release checksums and binary build IDs |

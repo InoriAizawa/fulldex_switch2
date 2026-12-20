@@ -40,6 +40,13 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$HERE"
+# setup_deps.sh writes the dependency paths here; user-provided variables win.
+envfile="${FULLDEX_PC_ENV:-${FULLDEX_PC_DEPS:-$HERE/build-pc-deps}/env.sh}"
+if [ -f "$envfile" ]; then
+    # shellcheck disable=SC1090
+    . "$envfile"
+fi
+PC_DEPS="${FULLDEX_PC_DEPS:-$HERE/build-pc-deps}"
 TARGET="${1:-}"
 ROM="${2:-}"
 BW2_DECOMP=https://github.com/fuddlesworth/pokebw2.git
@@ -142,13 +149,19 @@ COMMON+=(${ONLINE[@]+"${ONLINE[@]}"})
 ART="${SSR_PC_ART:-}"
 [ -n "$ART" ] && { [ -d "$ART" ] || fail "SSR_PC_ART: no such folder: $ART"; ART="$(realpath "$ART")"; say "Pictures for the game list: $ART"; }
 COMMON+=(-DSSR_PC_ART="$ART")
-# GBA games too (Pokemon GBA Widescreen built in): SSR_GBA_DIR, that project's folder, after its
-# setup.sh (which makes mGBA and the widescreen patches in ~/pokemon-gba-wide).
+# GBA games too (Pokemon GBA Widescreen built in): SSR_GBA_DIR, the gba/ folder, after
+# tools/gba/setup_deps.sh has prepared mGBA and the widescreen patches (GBAW_WORK, default
+# ~/pokemon-gba-wide unless build-pc-deps/env.sh says otherwise).
 GBA="${SSR_GBA_DIR:-}"
 [ -n "$GBA" ] && { [ -f "$GBA/frontend/embed.h" ] || fail "SSR_GBA_DIR: not Pokemon GBA Widescreen: $GBA"; GBA="$(realpath "$GBA")"; say "GBA games too: $GBA"; }
 COMMON+=(-DSSR_GBA_DIR="$GBA")
 GBA_WORK="${GBAW_WORK:-$HOME/pokemon-gba-wide}"
-[ -z "$GBA" ] || [ -f "$GBA_WORK/mgba/LICENSE" ] || fail "no mGBA in $GBA_WORK (Pokemon GBA Widescreen's setup.sh makes it; GBAW_WORK if elsewhere)"
+[ -z "$GBA" ] || [ -f "$GBA_WORK/mgba/LICENSE" ] || fail "no mGBA in $GBA_WORK (run tools/gba/setup_deps.sh, or set GBAW_WORK to a prepared work folder)"
+if [ -n "$GBA" ]; then
+    COMMON+=(-DGBAW_WORK="$GBA_WORK")
+    [ -n "${GBAW_MGBA:-}" ] && COMMON+=(-DGBAW_MGBA="$GBAW_MGBA")
+    [ -n "${GBAW_PATCHES:-}" ] && COMMON+=(-DGBAW_PATCHES="$GBAW_PATCHES")
+fi
 UPDATE_BUILDS=()
 mkdir -p build-pc-dist
 
@@ -186,7 +199,7 @@ if bad: sys.exit('unexpected files in the download: %s' % bad)
 }
 
 if [ "$TARGET" = windows ] || [ "$TARGET" = both ]; then
-    DEPS="$HERE/build-pc-deps"
+    DEPS="$PC_DEPS"
     SDL_ROOT="$DEPS/SDL2-$SDL_VERSION/x86_64-w64-mingw32"
     if [ ! -f "$SDL_ROOT/include/SDL2/SDL.h" ]; then
         say "SDL2 $SDL_VERSION for Windows (SDL's MinGW package)"
@@ -254,7 +267,7 @@ fi
 # sound drivers as the x86_64 download (loaded only when used). The libraries are not shipped:
 # at run time the handheld's own copies are opened by those names.
 stage_aarch64_deps() {
-    A64_STAGE="$HERE/build-pc-deps/aarch64-stage"
+    A64_STAGE="$PC_DEPS/aarch64-stage"
     local inc="$A64_STAGE/include" lib="$A64_STAGE/lib"
     mkdir -p "$inc" "$lib/pkgconfig"
     local missing=()
@@ -366,7 +379,7 @@ build_linux() {
         ad_name=AppDir-aarch64
         stage_aarch64_deps
         sdl_cmake=(-DCMAKE_TOOLCHAIN_FILE="$HERE/tools/pc/aarch64-linux-gnu.cmake"
-            -DCMAKE_INSTALL_PREFIX="$HERE/build-pc-deps/SDL2-$SDL_VERSION-$tag/prefix")
+            -DCMAKE_INSTALL_PREFIX="$PC_DEPS/SDL2-$SDL_VERSION-$tag/prefix")
         game_cmake=(-DCMAKE_TOOLCHAIN_FILE="$HERE/tools/pc/aarch64-linux-gnu.cmake"
             -DSSR_EGL_LIBRARY="$A64_STAGE/lib/libEGL.so"
             -DSSR_EGL_INCLUDE="$A64_STAGE/include")
@@ -376,7 +389,7 @@ build_linux() {
     # library: SteamOS (the Steam Deck) and other systems without SDL2 run the download as it
     # is. The program looks for it beside itself first (RPATH $ORIGIN, see CMakeLists.txt).
     # (Ubuntu's own libSDL2 is linked to some twenty libraries, so it is not the one shipped.)
-    local LSDL="$HERE/build-pc-deps/SDL2-$SDL_VERSION-$tag"
+    local LSDL="$PC_DEPS/SDL2-$SDL_VERSION-$tag"
     if [ ! -f "$LSDL/build/libSDL2-2.0.so.0" ]; then
         say "SDL2 $SDL_VERSION for Linux ($arch), from its source"
         mkdir -p "$LSDL"
@@ -472,9 +485,9 @@ build_linux() {
     # .zsync, so AppImage managers (Gear Lever, AppImageUpdate) find new versions by themselves.
     say "The AppImage ($arch)"
     local APPIMAGE="pokemon-ds-wide-pc-linux-${arch}.AppImage"
-    local AIT="$HERE/build-pc-deps/appimagetool-x86_64.AppImage"
+    local AIT="$PC_DEPS/appimagetool-x86_64.AppImage"
     if [ ! -x "$AIT" ]; then
-        mkdir -p "$HERE/build-pc-deps"
+        mkdir -p "$PC_DEPS"
         curl -fsSL -o "$AIT" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
         chmod +x "$AIT"
     fi
@@ -482,7 +495,7 @@ build_linux() {
     if [ "$arch" = aarch64 ]; then
         # appimagetool here is the x86_64 one. The ARM64 AppImage needs ARM64's runtime, or it
         # would not start on the handheld.
-        local RT="$HERE/build-pc-deps/type2-runtime-aarch64"
+        local RT="$PC_DEPS/type2-runtime-aarch64"
         if [ ! -f "$RT" ]; then
             curl -fsSL -o "$RT" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-aarch64
             chmod +x "$RT"
