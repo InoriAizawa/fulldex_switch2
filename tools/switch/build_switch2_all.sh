@@ -3,6 +3,8 @@
 # drako3d and uam2. Use tools/switch2/build.sh as the entry point; see
 # tools/switch2/README.md and docs/DEVELOPING.md for prerequisites.
 #
+# The easiest setup is `bash tools/switch2/setup_deps.sh`, which builds the
+# pinned dependencies into build-switch2-deps/ and writes env.sh for build.sh.
 # Environment (standard installed paths are used when these are not set):
 #   DEVKITPRO         devkitPro root (default /opt/devkitpro). It must contain
 #                     libounce/cmake/Switch2.cmake, portlibs/switch2 (OunceVK) and
@@ -43,7 +45,7 @@ export SSR_DRAKO_INCLUDE="${SSR_DRAKO_INCLUDE:-$DEVKITPRO/libounce/include}"
 for path in "$SSR_UAM" "$SSR_DEKO3D_LIB" "$SSR_DRAKO_INCLUDE/drako3d.h"; do
     test -s "$path" || {
         echo "Missing $path." >&2
-        echo "Set SSR_UAM, SSR_DEKO3D_LIB and SSR_DRAKO_INCLUDE to the uam2 compiler, libdrako3d.a and drako3d include folder; see tools/switch2/README.md." >&2
+        echo "Run 'bash tools/switch2/setup_deps.sh' first, or set SSR_UAM, SSR_DEKO3D_LIB and SSR_DRAKO_INCLUDE to the uam2 compiler, libdrako3d.a and drako3d include folder; see tools/switch2/README.md." >&2
         exit 1
     }
 done

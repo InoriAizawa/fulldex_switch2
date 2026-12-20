@@ -1,43 +1,74 @@
 # Switch 2 build
 
-Run from the repository root:
+## Quick start (Linux or WSL2)
+
+1. Install [devkitPro pacman](https://devkitpro.org/wiki/devkitPro_pacman) if it is not
+   already installed (this provides `dkp-pacman` and `/opt/devkitpro`).
+2. From the repository root, run:
+
+   ```bash
+   bash tools/switch2/setup_deps.sh
+   bash tools/switch2/build.sh
+   ```
+
+`setup_deps.sh` pulls and builds all Switch 2-specific prerequisites into
+`build-switch2-deps/` (ignored by git; no third-party programs are stored in the
+repository) and writes `build-switch2-deps/env.sh`, which `build.sh` loads automatically.
+
+On Debian/Ubuntu (including WSL2) it uses `sudo` to:
+
+- install the devkitPro packages `switch-dev switch-sdl2 switch-curl switch-zlib
+  switch-mesa switch-glad switch-ffmpeg`;
+- clone and run `ouncebrew/ounce-devkit`'s `install.sh` (adds the `[ounce]` pacman
+  repository and installs `libounce`, `libkaihen` and `OunceVK` in `portlibs/switch2`);
+- install the host tools needed to build `drakotools` and `uam2`: Git, make,
+  CMake, Ninja, Meson >= 1.7 (a local venv is created when the distro Meson is older),
+  Python 3 with Mako, flex, bison, Rust/Cargo, bindgen, cbindgen, libclang, SPIRV-Tools,
+  zlib, zstd, libdrm and expat development packages.
+
+It then fetches pinned upstream revisions and builds them from source:
+
+- `drakotools` (`drakodef`, `drakomme`) — commit `6569f545…`
+- `drako3d 0.5.1` — commit `7ee3311e…`, producing `libdrako3d.a` and `include/drako3d.h`
+- `uam2 0.1.0` — commit `57adc810…`, the Switch 2 shader compiler
+
+The generated `build-switch2-deps/env.sh` sets `SSR_UAM`, `SSR_DEKO3D_LIB`,
+`SSR_DRAKO_INCLUDE` and `SSR_DRAKO3D_LICENSE`. Existing environment variables take
+precedence. `setup_deps.sh` requires network access and `sudo` for the system/devkitPro
+package steps. Its options are:
+
+```bash
+bash tools/switch2/setup_deps.sh --jobs 3
+bash tools/switch2/setup_deps.sh --deps-dir /path/to/deps
+bash tools/switch2/setup_deps.sh --no-packages   # packages already installed; only fetch/build deps
+```
+
+If you prefer to provide the dependencies manually instead of using the script, set:
 
 ```bash
 export DEVKITPRO=/opt/devkitpro
 export SSR_UAM=/path/to/uam2
 export SSR_DEKO3D_LIB=/path/to/libdrako3d.a
 export SSR_DRAKO_INCLUDE=/path/to/drako3d/include
-bash tools/switch2/build.sh
+export SSR_DRAKO3D_LICENSE=/path/to/drako3d/LICENSE
 ```
 
-This builds the ROM-free all-games application for Nintendo Switch 2 using libounce,
-kaiHEN, SDL2, drako3d and uam2. No game ROM is required. The GBA mGBA checkout pinned by
-`gba/patches/mgba.commit` is fetched into `build-gba-work/mgba` (or `$GBAW_WORK`) on
-the first run, with `gba/patches/mgba-wide.patch` applied.
+## Requirements checked by the build
 
-## Requirements
+- `DEVKITPRO` with `libounce/cmake/Switch2.cmake`, `libkaihen`, the Switch 2 portlibs
+  (`portlibs/switch2`, OunceVK) and the shared Switch portlibs (`portlibs/switch`: SDL2,
+  libcurl, zlib, EGL/Mesa). There is no Docker fallback for Switch 2.
+- `switch-ffmpeg` is required for the FullDex 3DS player's AAC decoder; the player build
+  fails if its `libavcodec.a`/`libavutil.a`, headers or `ff_aac_decoder` symbol are
+  missing.
+- `glad` is installed by `setup_deps.sh`; when it is missing from the devkitPro portlibs,
+  `build_player.sh` also builds pinned `devkitPro/switch-glad` into `build-3ds-player/`
+  automatically.
+- Linux, Git, CMake, Ninja, Python 3 with Pillow. The first build fetches the pinned mGBA
+  checkout into `build-gba-work/mgba` (or `$GBAW_WORK`), Toronja Loader v0.2.1 for the
+  player, and function symbols for the ROM-free tables.
 
-- Linux with Git, CMake, Ninja, and Python 3 with Pillow
-- devkitPro plus the ouncebrew Switch 2 devkit (`libounce`, `kaiHEN`, `portlibs/switch2`
-  with OunceVK) and the devkitPro Switch portlibs used by both consoles (SDL2, libcurl,
-  zlib). `build_game.sh` checks for `libounce/cmake/Switch2.cmake`,
-  `portlibs/switch2/bin/aarch64-none-elf-pkg-config` and
-  `portlibs/switch/lib/libSDL2.a`. There is no Docker fallback for Switch 2.
-- devkitPro's `switch-ffmpeg` package (`sudo dkp-pacman -S switch-ffmpeg`) is required
-  for the FullDex 3DS player's AAC decoder; the player build fails without its
-  `libavcodec.a`, `libavutil.a`, headers and `ff_aac_decoder` symbol. A local Switch FFmpeg
-  build can be supplied through `THREEDS_NX_EXTRA_INCLUDE` / `THREEDS_NX_EXTRA_LIBDIR`.
-- drako3d for Switch 2: headers containing `drako3d.h` and the `libdrako3d.a` library,
-  built separately with the drako3d Switch 2 toolchain (see
-  <https://github.com/ouncebrew/drako3d>). Point `SSR_DRAKO_INCLUDE` at its `include`
-  folder and `SSR_DEKO3D_LIB` at the library.
-- uam2, the shader compiler: point `SSR_UAM` at an executable or wrapper that runs
-  `uam2` with the same command line as the Switch 1 `uam` tool.
-- For packaging, a copy of drako3d's `LICENSE` is needed inside the release zip. The
-  script looks at `SSR_DRAKO3D_LICENSE`, then `$SSR_DRAKO_INCLUDE/../LICENSE`, then
-  `../drako3d/LICENSE` beside this repository.
-
-Switch 1 and Switch 2 use different toolchains and must use separate build directories.
+No game ROM is required for the all-games build.
 
 ## Output and options
 
@@ -52,9 +83,9 @@ Switch 1 and Switch 2 use different toolchains and must use separate build direc
   used for on-device preparation of Pokemon Y. The build also runs
   `tools/switch/build_player.sh switch2`, which fetches pinned Toronja Loader v0.2.1,
   applies `third_party/fulldex-3ds-player/fulldex-player.patch`, and builds the universal
-  player NRO with both renderers using the same `SSR_UAM`/`uam2` compiler (and automatic
-  switch-glad build when needed). Playback uses `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`,
-  included in the release zip and near the FullDex NRO in `dist-switch2/`.
+  player NRO with both renderers using the same `SSR_UAM`/`uam2` compiler. Playback uses
+  `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`, included in the release zip and
+  near the FullDex NRO in `dist-switch2/`.
 - The Switch 1 HOME Menu forwarder is skipped on Switch 2 (HOME MENU ICONS is not
   available yet).
 - Optional environment variables: `SSR_JOBS` (default 5), `SSR_POKEMON_HUB=OFF`,

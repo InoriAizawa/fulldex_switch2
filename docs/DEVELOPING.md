@@ -293,33 +293,43 @@ Those outputs contain game code and must not be published. Shared scripts live i
 
 ## Switch 2 build
 
-The ROM-free all-games Switch 2 release has a separate entry point and toolchain:
+The ROM-free all-games Switch 2 release has a separate entry point and toolchain. After
+installing [devkitPro pacman](https://devkitpro.org/wiki/devkitPro_pacman), run:
 
 ```bash
-export DEVKITPRO=/opt/devkitpro
-export SSR_UAM=/path/to/uam2
-export SSR_DEKO3D_LIB=/path/to/libdrako3d.a
-export SSR_DRAKO_INCLUDE=/path/to/drako3d/include
+bash tools/switch2/setup_deps.sh
 bash tools/switch2/build.sh
 ```
 
-Required environment and prerequisites:
+`setup_deps.sh` installs the devkitPro Switch packages (`switch-dev`, `switch-sdl2`,
+`switch-curl`, `switch-zlib`, `switch-mesa`, `switch-glad`, `switch-ffmpeg`), clones and
+runs `ouncebrew/ounce-devkit`'s `install.sh` (`libounce`, `libkaihen`, `OunceVK`), installs
+the host packages needed for `drakotools`/`uam2` on Debian/Ubuntu, then builds pinned
+drakotools, drako3d 0.5.1 and uam2 0.1.0 into the git-ignored `build-switch2-deps/` tree.
+It requires network access and `sudo` for the package installs. It writes
+`build-switch2-deps/env.sh`, which `tools/switch2/build.sh` loads automatically. Use
+`--no-packages` when the system/devkitPro packages are already installed, or
+`--jobs N`/`--deps-dir DIR` to adjust the build. See
+[`tools/switch2/README.md`](../tools/switch2/README.md) for the pinned revisions and the
+manual environment variables (`SSR_UAM`, `SSR_DEKO3D_LIB`, `SSR_DRAKO_INCLUDE`,
+`SSR_DRAKO3D_LICENSE`) if not using the setup script.
+
+Prerequisites in short:
 
 - `DEVKITPRO` with the ouncebrew Switch 2 devkit installed: `libounce/cmake/Switch2.cmake`,
   `libounce` libraries, `kaiHEN`, and the Switch 2 portlibs (`portlibs/switch2`, OunceVK),
   plus the shared Switch portlibs (`portlibs/switch`: SDL2, libcurl, zlib). There is no
   Docker fallback for Switch 2.
-- `SSR_UAM`: the `uam2` shader compiler executable (or a wrapper that runs it).
+- `SSR_UAM`: the `uam2` shader compiler executable (built by `setup_deps.sh`).
 - `SSR_DEKO3D_LIB`: the Switch 2 `libdrako3d.a` library.
 - `SSR_DRAKO_INCLUDE`: the folder containing `drako3d.h`.
-- drako3d is built separately from <https://github.com/ouncebrew/drako3d> with its Switch 2
-  toolchain, and uam2 from <https://github.com/ouncebrew/uam2>.
+- `SSR_DRAKO3D_LICENSE`: drako3d's `LICENSE` (defaults to the generated deps tree).
 - Linux, Git, CMake, Ninja, and Python 3 with Pillow. The first run fetches the pinned mGBA
   checkout into `build-gba-work/mgba` (or `$GBAW_WORK`) and applies its patches.
-- devkitPro's `switch-ffmpeg` package is required for the FullDex 3DS player's AAC decoder
-  (`sudo dkp-pacman -S switch-ffmpeg`). A local FFmpeg build can be supplied through
-  `THREEDS_NX_EXTRA_INCLUDE` and `THREEDS_NX_EXTRA_LIBDIR`; the player build fails if its
-  `libavcodec.a` has no `ff_aac_decoder`.
+- devkitPro's `switch-ffmpeg` package is required for the FullDex 3DS player's AAC decoder.
+  A local FFmpeg build can be supplied through `THREEDS_NX_EXTRA_INCLUDE` and
+  `THREEDS_NX_EXTRA_LIBDIR`; the player build fails if its `libavcodec.a` has no
+  `ff_aac_decoder`.
 
 `tools/switch2/build.sh` sets `SSR_SWITCH2=1` and calls
 `tools/switch/build_switch2_all.sh`. It uses a separate build directory so it never mixes
