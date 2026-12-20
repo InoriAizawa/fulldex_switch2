@@ -23,6 +23,10 @@ the first run, with `gba/patches/mgba-wide.patch` applied.
   zlib). `build_game.sh` checks for `libounce/cmake/Switch2.cmake`,
   `portlibs/switch2/bin/aarch64-none-elf-pkg-config` and
   `portlibs/switch/lib/libSDL2.a`. There is no Docker fallback for Switch 2.
+- devkitPro's `switch-ffmpeg` package (`sudo dkp-pacman -S switch-ffmpeg`) is required
+  for the FullDex 3DS player's AAC decoder; the player build fails without its
+  `libavcodec.a`, `libavutil.a`, headers and `ff_aac_decoder` symbol. A local Switch FFmpeg
+  build can be supplied through `THREEDS_NX_EXTRA_INCLUDE` / `THREEDS_NX_EXTRA_LIBDIR`.
 - drako3d for Switch 2: headers containing `drako3d.h` and the `libdrako3d.a` library,
   built separately with the drako3d Switch 2 toolchain (see
   <https://github.com/ouncebrew/drako3d>). Point `SSR_DRAKO_INCLUDE` at its `include`
@@ -56,7 +60,7 @@ Switch 1 and Switch 2 use different toolchains and must use separate build direc
 - Optional environment variables: `SSR_JOBS` (default 5), `SSR_POKEMON_HUB=OFF`,
   `SSR_GBA_DIR` (default `gba`), `GBAW_WORK`, `SSR_3DS_TRANSLATOR=OFF`,
   `FULLDEX_3DS_PLAYER_SRC`/`WORK`, `THREEDS_NX_UAM2` (defaults to `SSR_UAM`),
-  `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR` for optional `switch-ffmpeg` AAC decoding.
+  `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR` (e.g. a local Switch FFmpeg build).
 - `tools/switch2/build.sh` calls `tools/switch/build_switch2_all.sh`, which uses
   `tools/switch/build_game.sh all`. Full developer notes are in
   [`docs/DEVELOPING.md`](../../docs/DEVELOPING.md#switch-2-build).

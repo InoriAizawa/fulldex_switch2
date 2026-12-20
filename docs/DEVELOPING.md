@@ -43,8 +43,9 @@ headers, libpng, zlib.
   `ndk;27.2.12479018`, JDK 17, `python3-pil`
 - GBA: the patched mGBA and wide patches (see below); the Switch scripts fetch these
   automatically
-- Switch 1: devkitPro with `switch-dev`, `switch-sdl2`, `switch-curl`, `switch-zlib` and
-  the EGL/Mesa portlibs (Docker fallback exists for single-game builds, not the all-games build)
+- Switch 1: devkitPro with `switch-dev`, `switch-sdl2`, `switch-curl`, `switch-zlib`,
+  `switch-ffmpeg` (required for the 3DS player's AAC decoder) and the EGL/Mesa portlibs
+  (Docker fallback exists for single-game builds, not the all-games build)
 - Switch 2: the ouncebrew Switch 2 devkit installed into devkitPro (`libounce`, `kaiHEN`,
   Switch 2 portlibs/OunceVK), plus a separately built Switch 2 **drako3d** library/headers and
   **uam2** shader compiler; see [Switch 2 build](#switch-2-build)
@@ -256,8 +257,9 @@ bash tools/switch1/build.sh
 ```
 
 Prerequisites: Linux or WSL2, Git, CMake, Ninja, Python 3 with Pillow, and devkitPro with
-Switch 1 development (`switch-dev`, `switch-sdl2`, `switch-curl`, `switch-zlib` and the
-EGL/Mesa portlibs). It uses the toolchain at `$DEVKITPRO/cmake/Switch.cmake` (normally
+Switch 1 development (`switch-dev`, `switch-sdl2`, `switch-curl`, `switch-zlib`,
+`switch-ffmpeg` and the EGL/Mesa portlibs). It uses the toolchain at
+`$DEVKITPRO/cmake/Switch.cmake` (normally
 `/opt/devkitpro`). The first run fetches the pinned mGBA checkout into
 `build-gba-work/mgba` (or `$GBAW_WORK`), applies `gba/patches/mgba-wide.patch`, and copies
 `gba/wide-patches/` into `build/patches/`.
@@ -271,13 +273,15 @@ EGL/Mesa portlibs). It uses the toolchain at `$DEVKITPRO/cmake/Switch.cmake` (no
   The first build fetches Toronja Loader and, when devkitPro's portlibs do not provide it,
   `devkitPro/switch-glad` into `build-3ds-player/`; the player is placed at
   `build-3ds-player/out/switch/fulldex-3ds-player.nro` and packaged under
-  `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`.
+  `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`. The player build requires
+  devkitPro's `switch-ffmpeg` package (`sudo dkp-pacman -S switch-ffmpeg`) and fails
+  without its `libavcodec.a`, `libavutil.a` and headers; a local FFmpeg build can be
+  supplied through `THREEDS_NX_EXTRA_INCLUDE` and `THREEDS_NX_EXTRA_LIBDIR`.
 - No game ROM is read: the game tables contain addresses only and no game or artwork files
   are packaged. The Switch 1 HOME Menu forwarder is built into the NRO's romfs.
 - Optional environment: `SSR_POKEMON_HUB` (default `ON`), `SSR_GBA_DIR` (default `gba`),
   `GBAW_WORK`, `SSR_JOBS` (default `5`), `SSR_SWITCH_ICON_ALL`/`SSR_SWITCH_ICON`,
-  `FULLDEX_3DS_PLAYER_SRC`/`WORK`; `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR` for optional
-  `switch-ffmpeg` AAC decoding.
+  `FULLDEX_3DS_PLAYER_SRC`/`WORK`, `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR`.
 - The version comes from `frontend/version.h`.
 
 For single-game development, `tools/switch/build.sh "<your SoulSilver US.nds>"` and
@@ -312,6 +316,10 @@ Required environment and prerequisites:
   toolchain, and uam2 from <https://github.com/ouncebrew/uam2>.
 - Linux, Git, CMake, Ninja, and Python 3 with Pillow. The first run fetches the pinned mGBA
   checkout into `build-gba-work/mgba` (or `$GBAW_WORK`) and applies its patches.
+- devkitPro's `switch-ffmpeg` package is required for the FullDex 3DS player's AAC decoder
+  (`sudo dkp-pacman -S switch-ffmpeg`). A local FFmpeg build can be supplied through
+  `THREEDS_NX_EXTRA_INCLUDE` and `THREEDS_NX_EXTRA_LIBDIR`; the player build fails if its
+  `libavcodec.a` has no `ff_aac_decoder`.
 
 `tools/switch2/build.sh` sets `SSR_SWITCH2=1` and calls
 `tools/switch/build_switch2_all.sh`. It uses a separate build directory so it never mixes
@@ -324,9 +332,11 @@ Switch 1 and Switch 2 objects.
   `dist-switch2/fulldex-3ds-player.nro`, and `SHA256SUMS`.
 - The build also builds the FullDex 3DS player NRO (`tools/switch/build_player.sh switch2`)
   from pinned Toronja Loader v0.2.1 plus `third_party/fulldex-3ds-player/fulldex-player.patch`.
-  It uses `SSR_UAM` (the `uam2` compiler) and auto-builds `devkitPro/switch-glad` into
-  `build-3ds-player/deps` when devkitPro's portlibs do not provide it. The player is placed
-  at `build-3ds-player/out/switch2/fulldex-3ds-player.nro` and packaged under
+  It uses `SSR_UAM` (the `uam2` compiler), requires `switch-ffmpeg` (or
+  `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR` pointing to a Switch FFmpeg build), and auto-builds
+  `devkitPro/switch-glad` into `build-3ds-player/deps` when devkitPro's portlibs do not
+  provide it. The player is placed at
+  `build-3ds-player/out/switch2/fulldex-3ds-player.nro` and packaged under
   `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`.
 - Enabled by default for this all-games build: `SSR_POKEMON_HUB=ON`, the built-in GBA
   player, and `SSR_3DS_TRANSLATOR=ON`. The translator is used by FullDex's on-device 3DS
@@ -339,7 +349,7 @@ Switch 1 and Switch 2 objects.
 - Optional environment: `SSR_JOBS` (default `5`), `SSR_POKEMON_HUB=OFF`,
   `SSR_GBA_DIR` (default `gba`), `GBAW_WORK`, `SSR_3DS_TRANSLATOR=OFF`,
   `FULLDEX_3DS_PLAYER_SRC`/`WORK`, `THREEDS_NX_UAM2` (defaults to `SSR_UAM`),
-  `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR` for optional `switch-ffmpeg` AAC decoding. Notes:
+  `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR`. Notes:
   [`tools/switch2/README.md`](../tools/switch2/README.md).
 
 ## Tests

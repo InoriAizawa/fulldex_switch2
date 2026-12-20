@@ -104,6 +104,46 @@ fi
 export THREEDS_NX_EXTRA_INCLUDE="$extra_inc"
 export THREEDS_NX_EXTRA_LIBDIR="$extra_lib"
 
+# FFmpeg's AAC decoder is a required player dependency: without it some 3DS
+# games lose their AAC voices. Use devkitPro's switch-ffmpeg package or a
+# build of it supplied through THREEDS_NX_EXTRA_INCLUDE/LIBDIR.
+find_in_list() { # colon-separated-dirs relative-path
+    local list="$1" rel="$2" d
+    local IFS=:
+    for d in $list; do
+        if [ -n "$d" ] && [ -f "$d/$rel" ]; then
+            printf '%s\n' "$d/$rel"
+            return 0
+        fi
+    done
+    return 1
+}
+if [ "$target" = "switch2" ]; then
+    ff_inc_list="$extra_inc:$DEVKITPRO/portlibs/switch2/include:$DEVKITPRO/libounce/include:$DEVKITPRO/portlibs/switch/include"
+    ff_lib_list="$extra_lib:$DEVKITPRO/portlibs/switch2/lib:$DEVKITPRO/libounce/lib:$DEVKITPRO/portlibs/switch/lib"
+else
+    ff_inc_list="$extra_inc:$DEVKITPRO/portlibs/switch/include"
+    ff_lib_list="$extra_lib:$DEVKITPRO/portlibs/switch/lib"
+fi
+ff_avcodec_h="$(find_in_list "$ff_inc_list" libavcodec/avcodec.h || true)"
+ff_avutil_h="$(find_in_list "$ff_inc_list" libavutil/avutil.h || true)"
+ff_avcodec_lib="$(find_in_list "$ff_lib_list" libavcodec.a || true)"
+ff_avutil_lib="$(find_in_list "$ff_lib_list" libavutil.a || true)"
+if [ -z "$ff_avcodec_h" ] || [ -z "$ff_avutil_h" ] || [ -z "$ff_avcodec_lib" ] || [ -z "$ff_avutil_lib" ]; then
+    echo "Switch FFmpeg is required to build the FullDex 3DS player (AAC audio decoder)." >&2
+    echo "Install devkitPro's switch-ffmpeg package:" >&2
+    echo "  sudo dkp-pacman -S switch-ffmpeg" >&2
+    echo "or set THREEDS_NX_EXTRA_INCLUDE and THREEDS_NX_EXTRA_LIBDIR to a Switch FFmpeg build." >&2
+    exit 1
+fi
+ff_nm="$DEVKITPRO/devkitA64/bin/aarch64-none-elf-nm"
+[ -x "$ff_nm" ] || { echo "Missing devkitA64 nm: $ff_nm" >&2; exit 1; }
+if ! "$ff_nm" -g --defined-only "$ff_avcodec_lib" 2>/dev/null | grep ' ff_aac_decoder$' >/dev/null; then
+    echo "The Switch FFmpeg libavcodec.a at $ff_avcodec_lib has no AAC decoder (ff_aac_decoder)." >&2
+    echo "Install devkitPro's switch-ffmpeg package or provide a full FFmpeg build." >&2
+    exit 1
+fi
+
 if [ "$target" = "switch2" ]; then
     uam2="${THREEDS_NX_UAM2:-${SSR_UAM:-}}"
     if [ -z "$uam2" ] && command -v uam2 >/dev/null 2>&1; then
