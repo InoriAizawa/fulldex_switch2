@@ -26,7 +26,7 @@ PC, Mac, Linux and Steam Deck, Android, iPhone and iPad, and a modded Nintendo S
 |---|---|
 | **DS** | Black 2, White 2, Black, White, HeartGold, SoulSilver, Platinum, Diamond and Pearl |
 | **GBA** | Emerald, Ruby, Sapphire, FireRed, LeafGreen and Ultra Violet |
-| **3DS** <sup>beta</sup> | Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon: Windows, Linux and Steam Deck, Android and Switch (Switch 2 on-device preparation: Pokémon Y; Mac being tested, iPhone and iPad later) |
+| **3DS** <sup>beta</sup> | Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon: Windows, Linux and Steam Deck, Android, Switch and Switch 2 (Switch 2 on-device preparation: Pokémon Y; Mac being tested, iPhone and iPad later) |
 | **ROM hacks** | Renegade Platinum, Monomyth, Volt White 2 Redux, Blaze Black, Radical Red, Unbound and more, under their own names with their own saves |
 
 Which languages: [Supported games](#supported-games).
@@ -548,9 +548,9 @@ controller, or SETTINGS at the top), or in the pause menu while you play (**Esc*
 |---|---|
 | DISPLAY | LANGUAGE, SCREEN LAYOUT (MERGED: the one widescreen picture), LARGE SCREEN, BORDERLESS FULLSCREEN, SMOOTH SCALING, DS SCREEN FILTER (OFF / SCANLINES / LCD GRID), GBA LCD EFFECT, BATTLE BUTTONS, FPS COUNTER |
 | SOUND | VOLUME (a slider: OFF, then 10% to 100%) |
-| GRAPHICS | 60 FPS, WIDESCREEN WORLD, WIDE MAP LOADING, 3D RESOLUTION (WORLD DETAIL on the Switch), LOWER RES WHEN BUSY, WORLD ON GPU, FAST FORWARD LOW RES |
+| GRAPHICS | 60 FPS, WIDESCREEN WORLD, WIDE MAP LOADING, 3D RESOLUTION (WORLD DETAIL on the Switch / Switch 2), LOWER RES WHEN BUSY, WORLD ON GPU, FAST FORWARD LOW RES |
 | CONTROLS | **KEYS AND BUTTONS** (give any DS button, the pause menu, fast forward, swapping the screens, save state or load state another key or controller button), START BUTTON, BUTTONS, STICK TOUCH CURSOR |
-| SHORTCUTS | DESKTOP SHORTCUTS (PC), HOME MENU ICONS (Switch): a shortcut for each game |
+| SHORTCUTS | DESKTOP SHORTCUTS (PC), HOME MENU ICONS (Switch; not yet available on Switch 2): a shortcut for each game |
 
 For DS games, **Settings → Playback → AUTO SAVE STATE** optionally keeps a separate
 state every minute, when the app goes into the background and when it exits normally.
@@ -577,7 +577,7 @@ The pause menu also has RESUME, SAVE STATE, LOAD STATE, FAST FORWARD, CHEATS
 ([below](#cheats)), RETROACHIEVEMENTS ([below](#retroachievements)), RESET GAME and QUIT
 (back to the game list). LOAD STATE takes you back to where the state was made but leaves your
 in-game save as it is; saving in the game afterwards writes over it as usual. Not every platform has
-every setting: a phone and the Switch are always full screen, for one.
+every setting: phones and the Switch consoles are always full screen, for one.
 
 When **FAST FORWARD BUTTON** is set to **HOLD**, a new direction in a DS menu or
 battle briefly runs at normal speed (up to a quarter second). This lets a quick
@@ -624,7 +624,7 @@ cartridge. Copy it in under the game's name, in this folder:
 | Mac | `~/Library/Application Support/Pokemon DS Widescreen/saves` |
 | Android | your configured **Saves Folder**; otherwise a `saves` folder in the ROM/app folder (see the Android guide above) |
 | iPhone and iPad | Files app: On My iPhone (or iPad) > Pokémon Fulldex > `saves` |
-| Nintendo Switch | `/switch/pokemon-ds-wide/saves/` on the SD card |
+| Nintendo Switch / Switch 2 | `/switch/pokemon-ds-wide/saves/` on the SD card |
 
 | Game | Save name |
 |---|---|
@@ -688,7 +688,7 @@ in a `cheats` folder (make it if it isn't there):
 | Mac | `~/Library/Application Support/Pokemon DS Widescreen/cheats` |
 | Android | `FullDex/cheats` inside the shared ROM folder with the tidy layout, or your configured Cheats Folder; imported libraries can use the app's private folder |
 | iPhone and iPad | Files app: On My iPhone (or iPad) > Pokémon Fulldex > `cheats` |
-| Nintendo Switch | `/switch/pokemon-ds-wide/cheats/` on the SD card |
+| Nintendo Switch / Switch 2 | `/switch/pokemon-ds-wide/cheats/` on the SD card |
 
 - **Built in:** every DS game comes with 15 popular codes in the **POPULAR CHEATS** folder,
   nothing to download: walk through walls, max money, all medicines (Rare Candy) and all
@@ -743,9 +743,9 @@ letter chooser with a controller or touch.
   colours in the games: red, blue, green, purple, gold, pink or teal.
 - **BACKGROUND:** PLAIN, or YOUR PICTURE: a picture of yours behind the games, darkened so the
   names stay readable. Name it `background.jpg` or `background.png` and put it beside your
-  `saves` folder (on the Switch: in `/switch/pokemon-ds-wide/`, with the saves; on Android: in
-  the folder with your ROMs). Best at **1920 x 1080** (16:9; 1280 x 720 is plenty on the
-  Switch). Any size works: it is scaled to fill the screen, its edges cut if its shape differs.
+  `saves` folder (on Switch / Switch 2: in `/switch/pokemon-ds-wide/`, with the saves; on Android:
+  in the folder with your ROMs). Best at **1920 x 1080** (16:9; 1280 x 720 is plenty on the
+  Switch consoles). Any size works: it is scaled to fill the screen, its edges cut if its shape differs.
   Pictures over 2048 pixels on a side are read at a fraction of their size.
 
 ---
@@ -890,7 +890,7 @@ players use separate cheat systems.
 
 Pokémon Emerald, Ruby, Sapphire, FireRed, LeafGreen and Ultra Violet (a FireRed hack) in widescreen at 60 fps,
 from [Pokémon GBA Widescreen](#credits-and-licence), built in on Windows, Linux, Mac, Android,
-iPhone, iPad and the Switch.
+iPhone, iPad, Switch and Switch 2.
 
 - **ROMs:** put them in the same `roms` folder as the DS games: Emerald, Ruby and Sapphire (1.0, 1.1
   or 1.2 in English; German, French, Spanish, Italian and Japanese too), FireRed and LeafGreen
@@ -911,8 +911,8 @@ iPhone, iPad and the Switch.
 
 Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon, played natively from your own dump at 60 fps:
 recompiled once on your machine, not emulated. Widescreen or one screen, sharp 3D up to 4K, battles that
-fill the whole picture, fast forward and the FullDex menus. On Windows, Linux and the Steam Deck, Android
-and Switch; Mac being tested, iPhone and iPad later. [How to set them up](#the-3ds-games-beta).
+fill the whole picture, fast forward and the FullDex menus. On Windows, Linux and the Steam Deck, Android,
+Switch and Switch 2; Mac being tested, iPhone and iPad later. [How to set them up](#the-3ds-games-beta).
 
 | | |
 |---|---|
@@ -923,7 +923,7 @@ and Switch; Mac being tested, iPhone and iPad later. [How to set them up](#the-3
 ## Under the hood
 
 The widescreen world is drawn by a graphics chip: your graphics card with
-OpenGL on a PC, the Switch's own with deko3D. On the Switch, Black 2 runs at
+OpenGL on a PC, the Switch's own with deko3D, and drako3D on Switch 2. On the Switch, Black 2 runs at
 (or a whisker under) 60 fps at 720p in towns and battles, measured on a Switch
 OLED in handheld mode; a PC has room to spare, and draws the same picture up to
 4K. The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
@@ -955,15 +955,14 @@ Open a **[bug report](https://github.com/mamesj/fulldex/issues/new?template=bug_
 version and the **`game.log`** file, which says what the program did:
 
 1. **Find it:** on a PC, `game.log` is in the folder you unpacked the download
-   to. On the Switch it is in the game's folder on the SD card:
+   to. On the Switch or Switch 2 it is in the game's folder on the SD card:
    `/switch/pokemon-ds-wide/` for the all-in-one, otherwise the game's own
    folder (e.g. `/switch/pokemon-black2-wide/`). On an iPhone or iPad it is in the
    Files app: On My iPhone > Pokémon Fulldex (share it from there). It is
    written again each time the game starts, so copy it straight after the problem.
-2. **Switch: get it onto a computer.** Put the SD card in a card reader; or,
-   leaving it in the Switch, use Hekate's **Tools > USB Tools > SD Card** (or
-   DBI's MTP mode) to see the card on the computer over USB; or an FTP app such
-   as ftpd over Wi-Fi.
+2. **Switch / Switch 2: get it onto a computer.** Put the SD card in a card reader;
+   on Switch 1 you can also use Hekate's **Tools > USB Tools > SD Card** (or DBI's
+   MTP mode), or an FTP app such as ftpd over Wi-Fi.
 3. **Add it to the form:** drag the file into the `game.log` box.
 
 A screenshot or short video helps too. Please never attach your ROM. A white or black screen when a game starts usually means the ROM isn't one in
@@ -990,6 +989,30 @@ ROM imports reuse identical files and refuse to overwrite a different ROM with t
 Tips are welcome but never expected:
 [buy me a coffee](https://buymeacoffee.com/mamesj) or
 [PayPal](https://paypal.me/mamesj).
+
+## Build it yourself
+
+Each platform has a setup script that pulls its toolchain and pinned dependencies into
+git-ignored `build-*` folders (no third-party programs are stored in the repository). Run
+these from the repository root:
+
+| Platform | Prepare | Build |
+|---|---|---|
+| PC (Linux/WSL2) | `tools/pc/setup_deps.sh` | `tools/pc/build_all.sh both "<your SoulSilver US.nds>"` |
+| Android | `bash tools/android/setup_deps.sh` | `tools/android/build_all.sh "<your SoulSilver US.nds>"` |
+| Mac | `bash tools/mac/setup_deps.sh` | `tools/mac/build_all.sh build-gen-tables` |
+| iPhone / iPad | `bash tools/ios/setup_deps.sh` | `tools/ios/build_all.sh build-gen-tables` |
+| Switch 1 | `bash tools/switch1/setup_deps.sh` | `bash tools/switch1/build.sh` |
+| Switch 2 | `bash tools/switch2/setup_deps.sh` | `bash tools/switch2/build.sh` |
+
+The PC and Android builds read your SoulSilver US ROM only for table addresses and produce
+`build-gen-tables/`, which the Mac and iOS builds reuse (no ROM is needed there). The Switch 1
+and Switch 2 all-games builds are ROM-free. You still need your own ROMs to play, and no ROM,
+save, key or Nintendo artwork is included. The setup scripts install packages with `sudo`
+unless `--no-packages` is passed. PC, Android and Switch setups run on Linux or WSL2 (with
+devkitPro pacman installed for Switch 1/2); Mac and iOS setups run on macOS with Xcode. Full
+prerequisites, options and outputs are in [`docs/DEVELOPING.md`](docs/DEVELOPING.md) and the
+platform READMEs under [`tools/`](tools/).
 
 ## Credits and licence
 
@@ -1032,4 +1055,4 @@ open an issue and it will be taken out.
 
 ---
 
-Built with AI assistance. Building it yourself: see [docs/DEVELOPING.md](docs/DEVELOPING.md).
+Built with AI assistance. Full developer guide: [docs/DEVELOPING.md](docs/DEVELOPING.md).
