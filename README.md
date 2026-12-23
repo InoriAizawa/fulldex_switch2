@@ -26,7 +26,7 @@ PC, Mac, Linux and Steam Deck, Android, iPhone and iPad, and a modded Nintendo S
 |---|---|
 | **DS** | Black 2, White 2, Black, White, HeartGold, SoulSilver, Platinum, Diamond and Pearl |
 | **GBA** | Emerald, Ruby, Sapphire, FireRed, LeafGreen and Ultra Violet |
-| **3DS** <sup>beta</sup> | Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon: Windows, Linux and Steam Deck, Android, Switch and Switch 2 (Switch 2 on-device preparation: Pokémon Y; Mac being tested, iPhone and iPad later) |
+| **3DS** <sup>beta</sup> | Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon: Windows, Linux and Steam Deck, Android, Switch and Switch 2 (on-device preparation on Switch 2; Mac being tested, iPhone and iPad later) |
 | **ROM hacks** | Renegade Platinum, Monomyth, Volt White 2 Redux, Blaze Black, Radical Red, Unbound and more, under their own names with their own saves |
 
 Which languages: [Supported games](#supported-games).
@@ -45,15 +45,18 @@ Which languages: [Supported games](#supported-games).
 | **Nintendo Switch 2** (homebrew) | [pokemon-ds-wide-all-switch2.zip](../../releases/latest/download/pokemon-ds-wide-all-switch2.zip) | [Switch 2](#on-the-nintendo-switch-2) |
 
 One program per platform: start it and pick the game from the list. You bring your own ROMs:
-the downloads hold none of the games. What's new in each update: [Releases](../../releases).
+the downloads hold none of the games. What's new in each update: [Releases](../../releases);
+for the current Switch 2 work and release status, see [Changes](CHANGES.md).
 
-## The 3DS games, at 60 fps
+## The 3DS games
 
 <img src="docs/screenshots/feature-3ds.gif" alt="Omega Ruby: Groudon rising from the magma at 60 fps, on one wide screen" width="100%">
 
-FullDex is the first to play **Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon** natively at **60 fps** in
-widescreen: smoothed from the games' own 30, sharp 3D up to 4K, one screen or two, and battles that fill the whole
-picture. Made from your own dump, in beta on Windows, Linux, Android, Switch and Switch 2. [How to set them up](#the-3ds-games-beta).
+FullDex plays **Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon** from
+your own dumps. On supported PC builds, the 3DS player offers widescreen and
+smoothed 60 fps. The separate Switch 2 player has its own screen layouts; the
+PC's Pokémon-specific rearranged battle interface and true widescreen are not
+yet available there. 3DS support is in beta. [How to set it up](#the-3ds-games-beta).
 
 ## Highlights
 
@@ -88,7 +91,7 @@ More: [Features](#features), [Cheats](#cheats) and [the games](#the-games).
 | **Ultra Violet** (GBA, a FireRed hack) | 1.22 | as its `.gba`, or its `.ips` patch beside a FireRed 1.0 ROM |
 | **Generation 3 Evolved** (GBA, a FireRed hack) | 1.0.22 | as its `.gba`, or its `.bps` patch beside a FireRed 1.0 ROM ([details](docs/GEN3-EVOLVED-WIDESCREEN.md)) |
 | **Omega Ruby / Alpha Sapphire** (3DS) | Every language on the cartridge | Beta: Windows, Linux, Android, Switch and Switch 2 ([how](#the-3ds-games-beta)); Mac being tested; iPhone and iPad later |
-| **X / Y** (3DS) | Every language on the cartridge | Beta, as above; on Switch 2, on-device preparation supports Pokémon Y |
+| **X / Y** (3DS) | Every language on the cartridge | Beta, as above |
 | **Ultra Sun / Ultra Moon** (3DS) | Every language on the cartridge | Beta, as above |
 
 - **Beta** languages work with the exact ROM copies they were checked against, and complete
@@ -266,8 +269,7 @@ Tell us how yours runs, with its `game.log`.
 **All seven games in one program** (`pokemon-ds-wide-all-switch.zip`):
 
 1. Unzip it to the root of the SD card. It makes `/switch/pokemon-ds-wide/`
-   with an empty `roms` folder inside, and includes the FullDex 3DS player at
-   `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`.
+   with an empty `roms` folder inside.
 2. Copy your ROMs into `/switch/pokemon-ds-wide/roms/` (any names).
 3. Hold R while starting any game, pick **Pokémon Fulldex**, then the
    game (started from the album there is not enough memory).
@@ -368,15 +370,14 @@ guide above.
 - **HOME MENU ICONS** (the forwarder installer) is not available on Switch 2
   yet; start FullDex from the Homebrew Menu. Switch 2 and Switch 1 are separate
   downloads and updates.
-- The Switch 2 build includes the 3DS Beta tab. **Pokémon Y** can be prepared
-  on the console: choose the Pokémon Y entry and your own decrypted `.3ds`
+- The Switch 2 build includes the 3DS Beta tab. A supported 3DS game can be prepared
+  on the console: choose its entry and your own decrypted `.3ds`
   dump. FullDex recompiles it in-process and stores the result under
   `/switch/pokemon-ds-wide/3ds-prepared/`. Playback uses the included FullDex
   3DS player at `/switch/fulldex-3ds-player/fulldex-3ds-player.nro` (unzipped
   with the download; built from Toronja Loader v0.2.1 plus FullDex's changes).
   Keep the original `.3ds` on the SD card (its RomFS is read from it) and back
-  up 3DS saves before testing. Other 3DS games can still be set up with the PC
-  builder route below.
+  up 3DS saves before testing.
 
 </details>
 
@@ -495,13 +496,13 @@ The game's code is built once from your dump for the best speed; until then it c
   into FullDex once (about 2 GB) and starts. In the game's menu, **Build For Best Speed** builds it
   on the phone (about 25 minutes, keep it plugged in), or **Use Game Code From PC** takes the file
   **Put On My Phone** makes in FullDex on a Windows PC (the game's **Game Options**).
-- **Switch 2 (on-device, experimental):** FullDex can prepare **Pokémon Y** directly on
-  the console. Put your decrypted `.3ds` dump on the SD card, open Pokémon Y in the
+- **Switch 2 (on-device, beta):** FullDex can prepare the six supported 3DS games directly on
+  the console. Put your decrypted `.3ds` dump on the SD card, open the game in the
   **3DS Beta** tab, and choose the dump. Preparation runs on the console and writes the
   prepared files under `/switch/pokemon-ds-wide/3ds-prepared/`. Playback uses the included
   FullDex 3DS player at `/switch/fulldex-3ds-player/fulldex-3ds-player.nro` (unzipped with
   the download) and keeps the original `.3ds` for RomFS. No game files are included in
-  FullDex or the download. Other 3DS games on Switch 2 can use the PC route below.
+  FullDex or the download.
 - **Switch 1 (via PC):** use FullDex 1.7 or newer on a Windows PC. Put your own `.3ds` dump in its
   ROMs folder, open the game's **Game Options**, and choose **Put On My Switch**.
   Insert the Switch's SD card and select it, or choose **Save To A Folder Instead**.
@@ -992,7 +993,7 @@ Tips are welcome but never expected:
 
 ## Build it yourself
 
-Each platform has a setup script that pulls its toolchain and pinned dependencies into
+The setup scripts pull their toolchains and pinned dependencies into
 git-ignored `build-*` folders (no third-party programs are stored in the repository). Run
 these from the repository root:
 
@@ -1002,13 +1003,14 @@ these from the repository root:
 | Android | `bash tools/android/setup_deps.sh` | `tools/android/build_all.sh "<your SoulSilver US.nds>"` |
 | Mac | `bash tools/mac/setup_deps.sh` | `tools/mac/build_all.sh build-gen-tables` |
 | iPhone / iPad | `bash tools/ios/setup_deps.sh` | `tools/ios/build_all.sh build-gen-tables` |
-| Switch 1 | `bash tools/switch1/setup_deps.sh` | `bash tools/switch1/build.sh` |
+| Switch 1 | devkitPro (`switch-dev`, `switch-sdl2`) | `bash tools/switch/build_game.sh all "<your SoulSilver US.nds>"` |
 | Switch 2 | `bash tools/switch2/setup_deps.sh` | `bash tools/switch2/build.sh` |
 
 The PC and Android builds read your SoulSilver US ROM only for table addresses and produce
 `build-gen-tables/`, which the Mac and iOS builds reuse (no ROM is needed there). The Switch 1
-and Switch 2 all-games builds are ROM-free. You still need your own ROMs to play, and no ROM,
-save, key or Nintendo artwork is included. The setup scripts install packages with `sudo`
+build reads the SoulSilver ROM for tables; the Switch 2 all-games build is ROM-free.
+You still need your own ROMs to play, and no ROM, save, key or Nintendo artwork
+is included. The setup scripts install packages with `sudo`
 unless `--no-packages` is passed. PC, Android and Switch setups run on Linux or WSL2 (with
 devkitPro pacman installed for Switch 1/2); Mac and iOS setups run on macOS with Xcode. Full
 prerequisites, options and outputs are in [`docs/DEVELOPING.md`](docs/DEVELOPING.md) and the

@@ -85,9 +85,12 @@ elseif(SSR_SWITCH2)
     message(FATAL_ERROR "SSR_SWITCH2 requires the libounce Switch2.cmake toolchain")
 endif()
 
-# Experimental in-process 3DS translator. It is deliberately a separate target until
-# FullDex has a matching title preparation adapter and 3DS runtime/module loader.
-option(SSR_3DS_TRANSLATOR "Build the experimental 3DS translator library" OFF)
+# The console preparation path is exclusive to Switch 2. Host builds may also
+# enable this library for ROM-free tests and development.
+option(SSR_3DS_TRANSLATOR "Build the 3DS translator library" OFF)
+if(SSR_SWITCH AND NOT SSR_SWITCH2 AND SSR_3DS_TRANSLATOR)
+    message(FATAL_ERROR "On-device 3DS preparation is only supported on Switch 2")
+endif()
 if(SSR_3DS_TRANSLATOR)
     set(SSR_3DS_TRANSLATOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fulldex-3ds/port/translator")
     add_library(fulldex_3ds_translator STATIC

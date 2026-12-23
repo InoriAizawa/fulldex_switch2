@@ -20,7 +20,7 @@ guide see [`README.md`](../README.md); the rules every change follows are at the
 | `tools/android/` | Android build and packaging |
 | `tools/apple/`, `tools/mac/`, `tools/ios/` | Apple helpers, Mac app, iOS build |
 | `tools/switch/` | Shared Switch build helpers and release packaging |
-| `tools/switch1/`, `tools/switch2/` | Switch 1 and Switch 2 all-games build entry points |
+| `tools/switch2/` | Switch 2 all-games build entry point |
 | `third_party/fulldex-3ds/` | FullDex 3DS translator adapter (EUPL-1.2, from Toronja Loader v0.2.1) |
 | `third_party/fulldex-3ds-player/` | Patch for the FullDex 3DS playback player built from Toronja Loader v0.2.1 |
 | `tools/soulsilver/`, `tools/bw1/`, `tools/bw2/`, `tools/platinum/`, `tools/regions/` | Per-game tables and addresses |
@@ -42,7 +42,7 @@ dependencies into git-ignored `build-*` folders (never into the repository), and
 - PC: `tools/pc/setup_deps.sh`
 - Android: `tools/android/setup_deps.sh`
 - Mac and iOS (on macOS): `tools/mac/setup_deps.sh`, `tools/ios/setup_deps.sh`
-- Switch 1 and Switch 2: `tools/switch1/setup_deps.sh`, `tools/switch2/setup_deps.sh`
+- Switch 2: `tools/switch2/setup_deps.sh`; Switch 1 uses the devkitPro toolchain
 - GBA dependency (shared): `tools/gba/setup_deps.sh`
 
 Each setup script accepts `--no-packages` to skip system/devkitPro package installation when
@@ -60,7 +60,7 @@ repository.
 - GBA: mGBA at the pinned commit plus the widescreen patches, prepared by
   `tools/gba/setup_deps.sh` (or automatically by the platform setup scripts and Switch builds)
 - Switch 1: devkitPro with `switch-dev`, `switch-sdl2`, `switch-curl`, `switch-zlib`,
-  `switch-mesa`, `switch-glad`, `switch-ffmpeg` (required for the 3DS player's AAC decoder)
+  `switch-mesa`, `switch-glad`
   and the EGL/Mesa portlibs (Docker fallback exists for single-game builds, not the all-games
   build)
 - Switch 2: the ouncebrew Switch 2 devkit installed into devkitPro (`libounce`, `kaiHEN`,
@@ -318,56 +318,30 @@ writes `gba.env` beside the tables. CI runs the compile checks; see
 
 ## Switch 1 build
 
-The ROM-free all-games Switch 1 release is built with its own entry point. Prepare the
-devkitPro packages, host tools and GBA dependency once:
+The original Switch 1 all-games build reads the player's SoulSilver US ROM to
+make address tables. Set up devkitPro and the optional GBA dependency first:
 
 ```bash
-bash tools/switch1/setup_deps.sh
-bash tools/switch1/build.sh
+tools/gba/setup_deps.sh
+bash tools/switch/build_game.sh all "<your SoulSilver US.nds>"
 ```
-
-`setup_deps.sh` installs devkitPro packages (`switch-dev`, `switch-sdl2`, `switch-curl`,
-`switch-zlib`, `switch-mesa`, `switch-glad`, `switch-ffmpeg`), installs host packages on
-Debian/Ubuntu, verifies the Switch FFmpeg AAC decoder, fetches the pinned mGBA checkout and
-patches into `build-gba-work/`, and writes `build-switch1-deps/env.sh` (`DEVKITPRO`,
-`GBAW_WORK`, and custom FFmpeg include/lib paths if set). `tools/switch1/build.sh` loads it
-automatically (`FULLDEX_SWITCH1_ENV`/`FULLDEX_SWITCH1_DEPS` overrides; options `--deps-dir`,
-`--no-packages`). Without setup, the build still fetches mGBA itself on its first run.
 
 Prerequisites: Linux or WSL2, Git, CMake, Ninja, Python 3 with Pillow, and devkitPro with
 Switch 1 development (`switch-dev`, `switch-sdl2`, `switch-curl`, `switch-zlib`,
-`switch-ffmpeg` and the EGL/Mesa portlibs). It uses the toolchain at
-`$DEVKITPRO/cmake/Switch.cmake` (normally
-`/opt/devkitpro`). The first run fetches the pinned mGBA checkout into
-`build-gba-work/mgba` (or `$GBAW_WORK`), applies `gba/patches/mgba-wide.patch`, and copies
-`gba/wide-patches/` into `build/patches/`.
+and the EGL/Mesa portlibs). It uses `$DEVKITPRO/cmake/Switch.cmake`.
 
 - Build directory: `build-switch-all/`
-- Outputs: `dist-switch1/pokemon-ds-wide-all-switch.zip` (the release download for
-  `/switch/pokemon-ds-wide/`), `dist-switch1/Pokemon Fulldex v<version>.nro`,
-  `dist-switch1/fulldex-3ds-player.nro`, and `SHA256SUMS`.
-- The build also builds the FullDex 3DS player NRO (`tools/switch/build_player.sh switch`)
-  from pinned Toronja Loader v0.2.1 plus `third_party/fulldex-3ds-player/fulldex-player.patch`.
-  The first build fetches Toronja Loader and, when devkitPro's portlibs do not provide it,
-  `devkitPro/switch-glad` into `build-3ds-player/`; the player is placed at
-  `build-3ds-player/out/switch/fulldex-3ds-player.nro` and packaged under
-  `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`. The player build requires
-  devkitPro's `switch-ffmpeg` package (`sudo dkp-pacman -S switch-ffmpeg`) and fails
-  without its `libavcodec.a`, `libavutil.a` and headers; a local FFmpeg build can be
-  supplied through `THREEDS_NX_EXTRA_INCLUDE` and `THREEDS_NX_EXTRA_LIBDIR`.
-- No game ROM is read: the game tables contain addresses only and no game or artwork files
-  are packaged. The Switch 1 HOME Menu forwarder is built into the NRO's romfs.
-- Optional environment: `SSR_POKEMON_HUB` (default `ON`), `SSR_GBA_DIR` (default `gba`),
-  `GBAW_WORK`, `SSR_JOBS` (default `5`), `SSR_SWITCH_ICON_ALL`/`SSR_SWITCH_ICON`,
-  `FULLDEX_3DS_PLAYER_SRC`/`WORK`, `THREEDS_NX_EXTRA_INCLUDE`/`LIBDIR`.
+- Output: `build-sd/pokemon-ds-wide-all-switch.zip`. The package does not
+  include the Switch 2 player or on-device 3DS translator.
+- Optional environment: `SSR_POKEMON_HUB`, `SSR_GBA_DIR`, `GBAW_WORK`,
+  `SSR_JOBS`, and `SSR_SWITCH_ICON_ALL`/`SSR_SWITCH_ICON`.
 - The version comes from `frontend/version.h`.
 
 For single-game development, `tools/switch/build.sh "<your SoulSilver US.nds>"` and
 `tools/switch/build_game.sh` still build one game at a time (fast build:
 `SSR_SWITCH_JIT=1` with table-only generation; full build compiles recompiled game code).
-Those outputs contain game code and must not be published. Shared scripts live in
-`tools/switch/`; the Switch 1 wrapper is `tools/switch1/build.sh` and its notes are in
-[`tools/switch1/README.md`](../tools/switch1/README.md).
+Single-game recompiled outputs contain game code and must not be published.
+Shared scripts live in `tools/switch/`.
 
 ## Switch 2 build
 
@@ -431,7 +405,7 @@ Switch 1 and Switch 2 objects.
   `/switch/fulldex-3ds-player/fulldex-3ds-player.nro`.
 - Enabled by default for this all-games build: `SSR_POKEMON_HUB=ON`, the built-in GBA
   player, and `SSR_3DS_TRANSLATOR=ON`. The translator is used by FullDex's on-device 3DS
-  preparation for Pokemon Y (`frontend/three_ds_*` and `third_party/fulldex-3ds/`).
+  preparation for the six supported 3DS games (`frontend/three_ds_*` and `third_party/fulldex-3ds/`).
   Prepared data goes under `<FullDex folder>/3ds-prepared/`, and playback is handed to the
   player at `/switch/fulldex-3ds-player/fulldex-3ds-player.nro` (built above). The system
   has no HOME Menu forwarder on Switch 2.
@@ -506,8 +480,8 @@ release APK's `lib/arm64-v8a/libmain.so` or supply your own: never commit them.
   Windows, `tools/pc/usum-addon` is an `SDL2.dll` in front of that program's own for Ultra Sun
   and Ultra Moon's one-screen layout (its `README.txt` has how it works and how it is built).
   On Switch 2 the all-games build also includes the in-process translator (`third_party/fulldex-3ds`,
-  EUPL-1.2, from Toronja Loader v0.2.1) for on-device Pokemon Y preparation; playback uses
-  `fulldex-3ds-player.nro`, built for both Switch targets from the pinned Toronja Loader
+  EUPL-1.2, from Toronja Loader v0.2.1) for on-device 3DS preparation; playback uses
+  `fulldex-3ds-player.nro`, built for Switch 2 from the pinned Toronja Loader
   source plus `third_party/fulldex-3ds-player/fulldex-player.patch`, and the original `.3ds`
   dump remains required for RomFS.
 - `frontend/steamgrid_*.h` and `frontend/square_art.h` implement the optional SteamGridDB
@@ -555,7 +529,7 @@ Apple):
 - `pokemon-ds-wide-pc-macos-arm64.zip`, `pokemon-ds-wide-pc-macos-x86_64.zip`
 - `pokemon-ds-wide-android.apk`
 - `pokemon-ds-wide-ios.ipa`
-- `pokemon-ds-wide-all-switch.zip` (Switch 1, `tools/switch1/build.sh`)
+- `pokemon-ds-wide-all-switch.zip` (Switch 1, `tools/switch/build_game.sh all`)
 - `pokemon-ds-wide-all-switch2.zip` (Switch 2, `tools/switch2/build.sh`)
 
 `tools/updater/write_checksums.py` writes `SHA256SUMS.txt` next to the PC assets, with a
@@ -589,10 +563,10 @@ when GBA is built in, `LICENSE-SDL2.txt` for the shipped SDL2, and the font lice
 - **GBA silently missing**: `SSR_GBA_DIR` was empty or the mGBA work folder had no `mgba/LICENSE`.
   Run `tools/gba/setup_deps.sh` or the platform `setup_deps.sh`, or set `GBAW_WORK` to a
   prepared work folder; the Switch builds default to `build-gba-work/` and fetch mGBA
-  automatically.
+  automatically for Switch 2.
 - **A custom setup folder is not picked up**: set the platform's env override
   (`FULLDEX_PC_ENV`, `FULLDEX_ANDROID_ENV`, `FULLDEX_MAC_ENV`, `FULLDEX_IOS_ENV`,
-  `FULLDEX_SWITCH1_ENV`, `FULLDEX_SWITCH2_ENV`) to the generated `env.sh`, or move the setup
+  `FULLDEX_SWITCH2_ENV`) to the generated `env.sh`, or move the setup
   folder to the default `build-*-deps/` location.
 - **Switch 2 build cannot find uam2 or drako3d**: set `SSR_UAM`, `SSR_DEKO3D_LIB` and
   `SSR_DRAKO_INCLUDE`; see [Switch 2 build](#switch-2-build).
@@ -619,8 +593,8 @@ Two build paths exist and must not be confused:
   pokeheartgold decompilation, build one game from the player's ROM, generate recompiled
   C++ and compile it. The result contains game code and stays local.
 - `tools/pc/build_all.sh`, `tools/android/build_all.sh`, `tools/mac/build_all.sh`,
-  `tools/ios/build_all.sh`, `tools/switch1/build.sh`, `tools/switch2/build.sh`: the
-  all-games programs. The SoulSilver ROM is read only for table addresses (and the Switch
+  `tools/ios/build_all.sh`, `tools/switch/build_game.sh all`, `tools/switch2/build.sh`: the
+  all-games programs. The SoulSilver ROM is read only for table addresses (and the Switch 2
   all-games build needs no ROM at all); the downloads contain no game code. These are what
   releases ship. Switch 1 and Switch 2 have separate entry points and use separate build
   directories.
@@ -656,8 +630,8 @@ python3 tests/native_smoke.py --build-dir /tmp/ssrecomp-smoke
 python3 tools/localisation/generate_translations.py --check
 python3 tools/localisation/generate_guide_translations.py --check
 
-# Switch 1 / Switch 2 ROM-free all-games builds (after their setup_deps.sh)
-tools/switch1/build.sh
+# Switch 1 / Switch 2 all-games builds (Switch 2 is ROM-free)
+bash tools/switch/build_game.sh all "<your SoulSilver US.nds>"
 bash tools/switch2/build.sh
 
 # PC all-games (one of windows | linux | linux-arm64 | both), after tools/pc/setup_deps.sh

@@ -75,7 +75,7 @@ case "$GAME" in
     bw|hgss|all|platinum) FOLDER=; NRO= ;;
     *) fail "which game? tools/switch/build_game.sh soulsilver|hgss|all|black2|white2|black|white your-rom.nds (or bw or platinum, no ROM)" ;;
 esac
-if [[ "$GAME" == all && -z "$ROM" ]]; then
+if [[ "$SSR_SWITCH2" == 1 && "$GAME" == all && -z "$ROM" ]]; then
     say "Using layout addresses only for the ROM-free all-games build"
 elif [ "$GAME" != bw ] && [ "$GAME" != platinum ]; then
     [ -n "$ROM" ] || fail "give your ROM: tools/switch/build_game.sh $GAME your-rom.nds"
@@ -217,7 +217,7 @@ all)
         say "GBA games too: $SSR_GBA_DIR"
     fi
     say "Compiling for the Switch"
-    title="Pokemon Fulldex"
+    if [ "$SSR_SWITCH2" = 1 ]; then title="Pokemon Fulldex"; else title="Pokémon Fulldex"; fi
     build SSR_SWITCH_JIT=1 SSR_SWITCH_GEN="$HERE/build-gen-tables" SSR_SWITCH_BUILD="$BUILD" \
         SSR_SWITCH_ROMFS="$ROMFS" SSR_ALL_GAMES=ON SSR_PC_ART="$ART" SSR_NRO_TITLE="$title" bash tools/switch/build.sh
     if [ "$SSR_SWITCH2" = 1 ]; then
@@ -226,9 +226,40 @@ all)
         python3 tools/switch/package_switch2.py
         exit 0
     fi
-    say "Building the FullDex 3DS player (Switch 1)"
-    bash tools/switch/build_player.sh switch
-    python3 tools/switch/package_switch1.py
+    # Restore the original Switch 1 distribution: it does not ship the
+    # Switch 2 on-device preparation player.
+    mkdir -p build-sd/switch/pokemon-ds-wide/roms
+    cp "$BUILD/ssrecomp.nro" build-sd/switch/pokemon-ds-wide/pokemon-ds-wide.nro
+    cp LICENSE build-sd/switch/pokemon-ds-wide/LICENSE.txt
+    cp LICENSE-Noto.txt build-sd/switch/pokemon-ds-wide/LICENSE-Noto.txt
+    cp frontend/fonts/FONT-LICENSES.txt build-sd/switch/pokemon-ds-wide/FONT-LICENSES.txt
+    cp "$HERE/docs/howto/HOW-TO-SWITCH.txt" build-sd/switch/pokemon-ds-wide/HOW-TO.txt
+    LICENCES="switch/pokemon-ds-wide/LICENSE.txt switch/pokemon-ds-wide/LICENSE-Noto.txt switch/pokemon-ds-wide/FONT-LICENSES.txt switch/pokemon-ds-wide/HOW-TO.txt"
+    GBA_WORK="${GBAW_WORK:-$HOME/pokemon-gba-wide}"
+    if [ -n "${SSR_GBA_DIR:-}" ]; then
+        [ -f "$GBA_WORK/mgba/LICENSE" ] || fail "no mGBA in $GBA_WORK (set GBAW_WORK)"
+        cp "$GBA_WORK/mgba/LICENSE" build-sd/switch/pokemon-ds-wide/LICENSE-mGBA.txt
+        LICENCES="$LICENCES switch/pokemon-ds-wide/LICENSE-mGBA.txt"
+    fi
+    ZIP=pokemon-ds-wide-all-switch.zip
+    (cd build-sd && python3 -c "
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
+    z.write('switch/pokemon-ds-wide/pokemon-ds-wide.nro')
+    for f in sys.argv[2:]: z.write(f)
+    d = zipfile.ZipInfo('switch/pokemon-ds-wide/roms/')
+    d.external_attr = (0o40755 << 16) | 0x10
+    z.writestr(d, '')
+" "$ZIP" $LICENCES)
+    python3 -c "
+import sys, zipfile
+names = zipfile.ZipFile(sys.argv[1]).namelist()
+want = ['switch/pokemon-ds-wide/pokemon-ds-wide.nro'] + sys.argv[2:] + ['switch/pokemon-ds-wide/roms/']
+if names != want: sys.exit('unexpected files in the zip: %s' % names)
+print('zip holds:', ', '.join(names))
+" "build-sd/$ZIP" $LICENCES
+    python3 tools/updater/write_checksums.py build-sd --build "$ZIP=$BUILD/fulldex-build-id.txt"
+    say "Done: $HERE/build-sd/$ZIP"
     exit 0
     ;;
 soulsilver)

@@ -240,7 +240,7 @@ static void FillUpdateStatus(bool working)
 #endif
 }
 
-int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std::string& cfgPath, int autoFrames = 0)
+int PickGame(std::vector<Launcher::Game>& gamesIn, int selected, const std::string& cfgPath, int autoFrames = 0)
 {
     bool pageUpdateWork = false; // (Check Now / Install Now on the Updates page: done at the next pass)
     Framebuffer fb;
@@ -482,7 +482,7 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
 #ifdef SSR_3DS_PREPARE_EXPERIMENTAL
         if (prepareState.load() == 1) {
             Launcher::GlassFocus& f = Launcher::Focus();
-            f.dialog = 23; f.dTitle = "Preparing Pokemon Y";
+            f.dialog = 23; f.dTitle = "Preparing 3DS Game";
             f.dMsg = "Recompiling in FullDex: " + std::to_string(prepareProgress.load()) +
                      "%. Keep the console powered on. Do not remove the SD card.";
             f.dItems = { "Preparing..." }; f.dPaths = { "#wait" }; f.drow = 0;
@@ -490,6 +490,19 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
             const bool ok = prepareState.load() == 2;
             if (prepareThread.joinable()) prepareThread.join();
             prepareState.store(0);
+            if (ok) {
+                // The caller maps the choice back to gamesIn. Refreshing only
+                // the local view would leave the newly prepared game unplayable
+                // until FullDex restarted.
+                std::vector<Launcher::Game> prepared;
+                N3ds::AddPreparedSwitch2(home, prepared);
+                for (const auto& g : prepared) {
+                    const auto same = [&](const Launcher::Game& existing) { return existing.rom == g.rom; };
+                    if (std::none_of(gamesIn.begin(), gamesIn.end(), same)) gamesIn.push_back(g);
+                }
+                refresh(selected);
+                if (selected < 0 && !games.empty()) selected = 0;
+            }
             Launcher::GlassFocus& f = Launcher::Focus();
             f.dialog = 12; f.drow = 0;
             f.dTitle = ok ? "Preparation Complete" : "Preparation Failed";
@@ -1041,13 +1054,13 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                             const bool matches = title && games[selected].code == title->code;
                             const bool saved = matches && Launcher::SetPair(home + "/fulldex-3ds-selected.txt", title->code, path);
 #ifdef SSR_3DS_PREPARE_EXPERIMENTAL
-                            if (saved && games[selected].code == "EK2A") {
+                            if (saved) {
                                 const std::string root = home + "/3ds-prepared";
                                 mkdir(root.c_str(), 0777);
                                 FullDex3ds::PrepareRequest request;
                                 request.romPath = path;
-                                request.newDirectory = root + "/pokemon-y-" + std::to_string((unsigned long long)armGetSystemTick());
-                                request.titleId = 0x0004000000055e00ull;
+                                request.newDirectory = root + "/pokemon-" + std::string(title->code) + "-" + std::to_string((unsigned long long)armGetSystemTick());
+                                request.titleId = strtoull(title->id, nullptr, 16);
                                 // CRC32 of cpu.h in Toronja Loader v0.2.1; keep in sync with the
                                 // separately built playback runtime NRO.
                                 request.interfaceHash = 0x84938030u;
@@ -1066,7 +1079,7 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                                     prepareState.store(3);
                                 }
                                 F.dialog = 23; F.drow = 0;
-                                F.dTitle = "Preparing Pokemon Y";
+                                F.dTitle = "Preparing 3DS Game";
                                 F.dMsg = "Starting preparation in FullDex. Keep the console powered on.";
                                 F.dItems = { "Preparing..." }; F.dPaths = { "#wait" };
                             } else
@@ -1074,7 +1087,7 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                             {
                             F.dialog = 12; F.drow = 0;
                             F.dTitle = saved ? "3DS File Selected" : "Could Not Select File";
-                            F.dMsg = saved ? "The file is remembered. On-device preparation is currently available for Pokemon Y only; the ROM and saves were not changed."
+                            F.dMsg = saved ? "The file is remembered. On-device preparation is not included in this build; the ROM and saves were not changed."
                                 : !matches ? "Choose an unencrypted .3ds dump matching this game. The file was not changed."
                                 : "Could not save the selection. The file was not changed.";
                             F.dItems = { "OK" }; F.dPaths = { "#close" };

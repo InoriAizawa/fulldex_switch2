@@ -1,11 +1,9 @@
-POKEMON FULLDEX ON THE NINTENDO SWITCH (SWITCH 1): HOW TO SET IT UP
-(For Switch 2 see HOW-TO-SWITCH2.txt and pokemon-ds-wide-all-switch2.zip.)
+POKEMON FULLDEX ON THE NINTENDO SWITCH: HOW TO SET IT UP
 
 What you need: a Switch that runs homebrew (Atmosphere), and your own ROMs.
 
 1. Unzip pokemon-ds-wide-all-switch.zip to the root of the SD card.
-   It makes /switch/pokemon-ds-wide/ with an empty roms folder inside, and
-   places the FullDex 3DS player at /switch/fulldex-3ds-player/fulldex-3ds-player.nro.
+   It makes /switch/pokemon-ds-wide/ with an empty roms folder inside.
 2. Copy your ROMs (DS and GBA, any names) into /switch/pokemon-ds-wide/roms/
 3. Hold R while starting any game, pick Pokemon Fulldex in the Homebrew Menu,
    then the game. (Started from the album there is not enough memory.)

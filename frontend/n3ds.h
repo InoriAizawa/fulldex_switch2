@@ -5,7 +5,7 @@
 //   Switch: the folders the FullDex Builder makes (omega-nx, pokemon-alpha-sapphire) in /switch, each
 //     with a .nro, the player's game.3ds and titles/<title id>. The game is started as FullDex ends,
 //     told where FullDex is (FULLDEX_RETURN), and starts FullDex again when it quits from its menu.
-//   Switch 2: also prepares Pokemon Y on the console (three_ds_prepare.cpp, third_party/fulldex-3ds)
+//   Switch 2: also prepares supported 3DS games on the console (three_ds_prepare.cpp, third_party/fulldex-3ds)
 //     into <FullDex folder>/3ds-prepared/ and hands playback to the separate fulldex-3ds-player.nro.
 //   Windows: the program is in the download's 3ds\program folder. A dump (.3ds) found with the ROMs
 //     gets a folder of its own, 3ds\<title id>, a copy of the program, where the game's code is built
@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <set>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -45,6 +46,7 @@
 #endif
 #include "launcher.h"
 #include "three_ds_icon.h"
+#include "three_ds_prepared.h"
 #include "runtime_kit.h"
 #include "runtime_diagnostics.h"
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__))
@@ -259,6 +261,7 @@ inline Launcher::Game Make(const Title& t, const std::string& rom, const std::st
     g.folder = folder;
     g.name = t.name;
     g.known = true;
+#if !defined(__SWITCH__) || defined(__SWITCH2__)
     std::vector<unsigned char> icon;
     std::string cartridge = rom;
     if (EndsWith(rom, "/prepared.txt")) {
@@ -278,6 +281,7 @@ inline Launcher::Game Make(const Title& t, const std::string& rom, const std::st
         ((EndsWith(cartridge, ".3ds") || EndsWith(cartridge, ".cci")) &&
          DumpTitle(cartridge) == t.id && ThreeDsIcon::FromCartridge(cartridge, icon)))
         g.hasIcon = ThreeDsIcon::Decode(icon, g.icon);
+#endif
     return g;
 }
 
@@ -317,12 +321,16 @@ inline void AddPreparedSwitch2(const std::string& home, std::vector<Launcher::Ga
     if (!d) return;
     while (dirent* e = readdir(d)) {
         const std::string name = e->d_name;
-        if (name.rfind("pokemon-y-", 0) != 0) continue;
+        if (name.rfind("pokemon-", 0) != 0) continue;
         const std::string folder = root + "/" + name;
         const std::string manifest = folder + "/prepared.txt";
         if (!IsDir(folder) || !IsFile(manifest) || !IsFile(folder + "/code.nxm") ||
             !IsFile(folder + "/code.bin") || !IsFile(folder + "/exheader.bin")) continue;
-        Launcher::Game g = Make(kTitles[1], manifest, folder);
+        // The completion manifest identifies the game; do not guess from a
+        // directory name or treat every prepared cartridge as Pokemon Y.
+        const Title* title = ById(FullDex3ds::PreparedTitleId(manifest));
+        if (!title) continue;
+        Launcher::Game g = Make(*title, manifest, folder);
         g.where = "PREPARED ON SWITCH";
         games.push_back(g);
     }
@@ -548,7 +556,9 @@ inline void AddSwitch(std::vector<Launcher::Game>& games, const std::string& roo
     for (const Title& t : kTitles)
     {
         const std::string builderFolder = SwitchFolder(t.code);
+#ifdef __SWITCH2__
         const std::string dataFolder = StandaloneDataFolder(t.id);
+#endif
         std::string best, bestNro;
         long long bestTime = -1;
         bool bestIsBuilders = false;
@@ -558,7 +568,11 @@ inline void AddSwitch(std::vector<Launcher::Game>& games, const std::string& roo
             const bool legacy = IsFile(folder + "/game.3ds") && IsDir(folder + "/titles/" + t.id);
             std::string nro;
             long long when = -1;
-            if (legacy || (name == builderFolder && !dataFolder.empty()) || (name == "3ds-nx" && !dataFolder.empty()))
+            if (legacy
+#ifdef __SWITCH2__
+                || (name == builderFolder && !dataFolder.empty()) || (name == "3ds-nx" && !dataFolder.empty())
+#endif
+                )
             {
                 if (DIR* f = opendir(folder.c_str()))
                 {
@@ -566,7 +580,9 @@ inline void AddSwitch(std::vector<Launcher::Game>& games, const std::string& roo
                     {
                         if (e->d_name[0] == '.' || !EndsWith(e->d_name, ".nro")) continue;
                         // In switch/3ds-nx, only accept the NRO belonging to the standalone data folder.
+#ifdef __SWITCH2__
                         if (!legacy && name == "3ds-nx" && std::string(e->d_name).find(dataFolder) == std::string::npos) continue;
+#endif
                         struct stat st;
                         if (stat((folder + "/" + e->d_name).c_str(), &st) != 0) continue;
                         if ((long long)st.st_mtime > when) { when = (long long)st.st_mtime; nro = e->d_name; }

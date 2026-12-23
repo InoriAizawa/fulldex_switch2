@@ -88,7 +88,7 @@ No game ROM is required for the all-games build.
   - `SHA256SUMS`
 - The version comes from `frontend/version.h`; no ROMs or saves are packaged.
 - The all-games build enables the in-process 3DS translator (`SSR_3DS_TRANSLATOR=ON`)
-  used for on-device preparation of Pokemon Y. The build also runs
+  used for on-device preparation of the supported Pokemon 3DS games. The build also runs
   `tools/switch/build_player.sh switch2`, which fetches pinned Toronja Loader v0.2.1,
   applies `third_party/fulldex-3ds-player/fulldex-player.patch`, and builds the universal
   player NRO with both renderers using the same `SSR_UAM`/`uam2` compiler. Playback uses

@@ -30,13 +30,13 @@ Difference from the Switch 1 version:
   The Switch 1 build and its updates are a separate download.
 
 3DS games on Switch 2:
-  FullDex can prepare Pokemon Y on the console from your own decrypted .3ds
-  dump: open the 3DS Beta entry for Pokemon Y and choose the dump. Preparation
+  FullDex can prepare the supported Pokemon 3DS games on the console from
+  your own decrypted .3ds dump: open its 3DS Beta entry and choose the dump. Preparation
   runs in FullDex and writes the result under /switch/pokemon-ds-wide/3ds-prepared/.
   Playback uses the included FullDex 3DS player at
   /switch/fulldex-3ds-player/fulldex-3ds-player.nro, built from the Toronja
   Loader / 3dsrecomp runtime. The original .3ds dump must remain on the SD card.
-  Back up 3DS saves before testing. Other 3DS games on Switch use the existing
-  PC builder method described in the README.
+  Back up 3DS saves before testing. Switch 1 uses the existing PC builder
+  method described in the README.
 
 Help, bugs and updates: https://github.com/mamesj/fulldex

@@ -2,7 +2,6 @@
 # Build the FullDex playback-only 3DS player NRO (the universal Toronja Loader NRO
 # with the FullDex patch in third_party/fulldex-3ds-player/fulldex-player.patch).
 #
-#   tools/switch/build_player.sh switch
 #   tools/switch/build_player.sh switch2
 #
 # Output: build-3ds-player/out/<target>/fulldex-3ds-player.nro
@@ -10,8 +9,8 @@ set -euo pipefail
 
 target="${1:-}"
 case "$target" in
-    switch|switch2) ;;
-    *) echo "usage: $0 switch|switch2" >&2; exit 2 ;;
+    switch2) ;;
+    *) echo "usage: $0 switch2" >&2; exit 2 ;;
 esac
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -43,11 +42,15 @@ ensure_commit() { # dir url commit label
         git -C "$dir" remote add origin "$url"
     fi
     if [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)" != "$commit" ]; then
+        [ -z "$(git -C "$dir" status --porcelain)" ] || {
+            echo "$label checkout has local changes; preserve them before changing revision: $dir" >&2
+            exit 1
+        }
         git -C "$dir" fetch -q --depth 1 --force "$url" "$commit" || {
             echo "Could not fetch $label at $commit from $url" >&2
             exit 1
         }
-        git -C "$dir" checkout -q --force --detach "$commit"
+        git -C "$dir" checkout -q --detach "$commit"
     fi
 }
 
@@ -62,8 +65,10 @@ else
     src="$work/toronja-loader"
     ensure_commit "$src" "$toronja_url" "$toronja_commit" "Toronja Loader"
     if ! git -C "$src" apply --reverse --check "$patch" >/dev/null 2>&1; then
-        git -C "$src" reset --hard -q "$toronja_commit"
-        git -C "$src" clean -fdq
+        git -C "$src" apply --check "$patch" || {
+            echo "Cannot apply the player patch without overwriting changes in $src" >&2
+            exit 1
+        }
         git -C "$src" apply --whitespace=nowarn "$patch"
     fi
 fi
