@@ -3,6 +3,7 @@
 
 ## FullDex 1.9.3
 
+- **ROM-free release builds.** The all-games release scripts generate address-only tables from checked-in layouts for PC, Android, Mac, iOS and both Switch models; release builds do not need a ROM.
 - **Nintendo Switch 2 support.** A separate `pokemon-ds-wide-all-switch2.zip` release for Switch 2 homebrew uses libounce, kaiHEN, drako3d and uam2, with dedicated Switch 2 build scripts and documentation. Switch 2 and Switch 1 remain separate downloads and build directories.
 - **3DS on Switch 2.** Switch 2 FullDex can prepare the six supported Pokémon 3DS games on the console from the player's own decrypted dumps using the in-process Toronja Loader/3dsrecomp translator, and hand playback to the FullDex 3DS player NRO. The original ROM stays required for RomFS; no game data is included.
 - **FullDex 3DS player on Switch 2.** The Switch 2 release builds pinned Toronja Loader v0.2.1 with the FullDex player patch and required FFmpeg AAC decoding, and installs it under `/switch/fulldex-3ds-player/`. Switch 1 retains its existing PC-prepared 3DS workflow.

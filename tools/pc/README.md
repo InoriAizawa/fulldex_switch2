@@ -6,7 +6,7 @@ From the repository root:
 
 ```bash
 tools/pc/setup_deps.sh
-tools/pc/build_all.sh both "<your SoulSilver US.nds>"
+tools/pc/build_all.sh both
 ```
 
 `tools/pc/setup_deps.sh` installs the host packages on Debian/Ubuntu, fetches the shared
@@ -34,11 +34,14 @@ running the build.
 Build targets:
 
 ```bash
-tools/pc/build_all.sh windows      "<your SoulSilver US.nds>"
-tools/pc/build_all.sh linux        "<your SoulSilver US.nds>"
-tools/pc/build_all.sh linux-arm64  "<your SoulSilver US.nds>"
-tools/pc/build_all.sh both         "<your SoulSilver US.nds>"
+tools/pc/build_all.sh windows
+tools/pc/build_all.sh linux
+tools/pc/build_all.sh linux-arm64
+tools/pc/build_all.sh both
 ```
+
+The release builds generate address-only tables from checked-in layouts; no
+ROM is needed to build them.
 
 ## Requirements
 

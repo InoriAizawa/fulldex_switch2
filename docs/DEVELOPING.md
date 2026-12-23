@@ -78,7 +78,6 @@ packages. From the repository root:
 ```bash
 podman run --rm --security-opt label=disable \
   -v "$PWD:/src" \
-  -v "$HOME/.local/share/pokemon-ds-wide/roms:/roms:ro" \
   -w /src ubuntu:24.04 bash -c '
 set -e
 export DEBIAN_FRONTEND=noninteractive
@@ -88,7 +87,7 @@ apt-get install -y -qq cmake ninja-build g++ pkg-config git curl python3 python3
   libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev libxrender-dev libxss-dev \
   libwayland-dev libxkbcommon-dev libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev \
   libasound2-dev libpulse-dev libudev-dev >/dev/null
-tools/pc/build_all.sh both "/roms/<your-soulsilver-us.nds>"
+tools/pc/build_all.sh both
 '
 ```
 
@@ -118,8 +117,9 @@ game code: keep it local.
 ./setup.sh --desktop       # add a menu entry
 ```
 
-The multi-game builds below are a different path: they read the SoulSilver ROM only for table
-addresses and ship no game code. `tools/recomp.py`, `runtime/recomp_*` and `layouts/` are the
+The multi-game release builds below are a different path: they generate address
+tables from checked-in layouts without reading a ROM and ship no game code.
+`tools/recomp.py`, `runtime/recomp_*` and `layouts/` are the
 generator, runtime and ROM layouts behind the single-game path.
 
 ## DS / PC build
@@ -140,14 +140,13 @@ automatically (override with `FULLDEX_PC_ENV`, or relocate the dependency folder
 `build-pc-deps/` with pinned checksums.
 
 ```bash
-tools/pc/build_all.sh linux        "<your SoulSilver US.nds>"
-tools/pc/build_all.sh windows      "<your SoulSilver US.nds>"
-tools/pc/build_all.sh linux-arm64  "<your SoulSilver US.nds>"
-tools/pc/build_all.sh both         "<your SoulSilver US.nds>"
+tools/pc/build_all.sh linux
+tools/pc/build_all.sh windows
+tools/pc/build_all.sh linux-arm64
+tools/pc/build_all.sh both
 ```
 
-The ROM must be SoulSilver US (header game code `IPGE`). It is read only for table addresses;
-the downloads contain no game data. Outputs land in `build-pc-dist/`:
+No ROM is needed; the downloads contain no game data. Outputs land in `build-pc-dist/`:
 
 - `pokemon-ds-wide-pc-windows-x86_64.zip`
 - `pokemon-ds-wide-pc-linux-x86_64.tar.gz`
@@ -155,8 +154,8 @@ the downloads contain no game data. Outputs land in `build-pc-dist/`:
 - `pokemon-ds-wide-pc-linux-aarch64.*`
 
 The script also writes `build-gen-tables/` (SoulSilver and HeartGold's tables and the portable
-function profiles) and `build-pc-data/funcs/` (one function table per game). The Mac and iOS
-builds consume `build-gen-tables/`, so build the PC target first on a machine that has the ROM.
+function profiles) and `build-pc-data/funcs/` (one function table per game). Mac and iOS
+can generate the same address-only tables directly.
 
 Optional environment variables:
 
@@ -221,7 +220,6 @@ AppImage) and Windows, with the GBA games, the online features and the 3DS progr
 ```bash
 podman run --rm --security-opt label=disable \
   -v "$PWD:/src" \
-  -v "$HOME/.local/share/pokemon-ds-wide/roms:/roms:ro" \
   -v "$HOME/.config/pokemon-ds-wide/fulldex-google-client.txt:/src/fulldex-google-client.txt:ro" \
   -v "$HOME/pokemon-gba-wide:/root/pokemon-gba-wide" \
   -v "/path/to/3ds-kit:/root/3ds-kit:ro" \
@@ -240,7 +238,7 @@ apt-get install -y -qq cmake ninja-build g++ pkg-config git curl python3 python3
   libwayland-dev libxkbcommon-dev libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev \
   libasound2-dev libpulse-dev libudev-dev >/dev/null
 git config --global --add safe.directory "*"
-tools/pc/build_all.sh both "/roms/<your-soulsilver-us.nds>"
+tools/pc/build_all.sh both
 '
 ```
 
@@ -266,9 +264,9 @@ Android test build scripts) load it automatically. Options: `--sdk-dir DIR`, `--
 with its pinned checksum.
 
 ```bash
-tools/android/build_all.sh "<your SoulSilver US.nds>"
+tools/android/build_all.sh
 # or explicitly, overriding the saved SDK path:
-ANDROID_SDK=/opt/android-sdk tools/android/build_all.sh "<your SoulSilver US.nds>"
+ANDROID_SDK=/opt/android-sdk tools/android/build_all.sh
 ```
 
 Output: `build-android-dist/pokemon-ds-wide-android.apk`.
@@ -289,8 +287,8 @@ folder inside it.
 
 ## Apple builds
 
-Both need a Mac, and both consume the `build-gen-tables/` folder produced by the PC build
-(addresses only; no ROM is needed on the Mac). Prepare Xcode/SDK tools, CMake 3.21-3.x and
+Both need a Mac and generate address-only tables without a ROM when no table
+folder is supplied. Prepare Xcode/SDK tools, CMake 3.21-3.x and
 Ninja (installed into `build-{mac,ios}-deps/venv` when missing, with Homebrew as fallback) and
 the shared GBA dependency once per target:
 
@@ -306,8 +304,8 @@ the widescreen patches into `build-gba-work/`, and writes `build-{mac,ios}-deps/
 `--no-gba`). CMake still fetches SDL2 and libpng (pinned source) at configure time.
 
 ```bash
-tools/mac/build_all.sh build-gen-tables [art-folder] [icon]
-tools/ios/build_all.sh build-gen-tables [art-folder] [icon]
+tools/mac/build_all.sh
+tools/ios/build_all.sh
 ```
 
 The Mac build writes `build-mac-dist/pokemon-ds-wide-pc-macos-<arm64|x86_64>.zip`; the iOS
@@ -318,12 +316,12 @@ writes `gba.env` beside the tables. CI runs the compile checks; see
 
 ## Switch 1 build
 
-The original Switch 1 all-games build reads the player's SoulSilver US ROM to
-make address tables. Set up devkitPro and the optional GBA dependency first:
+The Switch 1 all-games build makes address-only tables without a ROM. Set up
+devkitPro and the optional GBA dependency first:
 
 ```bash
 tools/gba/setup_deps.sh
-bash tools/switch/build_game.sh all "<your SoulSilver US.nds>"
+bash tools/switch/build_game.sh all
 ```
 
 Prerequisites: Linux or WSL2, Git, CMake, Ninja, Python 3 with Pillow, and devkitPro with
@@ -558,7 +556,7 @@ when GBA is built in, `LICENSE-SDL2.txt` for the shipped SDL2, and the font lice
 - **Windows target fails to find MinGW**: install
   `g++-mingw-w64-x86-64-posix`; the script looks for `x86_64-w64-mingw32-g++-posix`.
 - **AppImage step fails on Pillow or zsync**: install `python3-pil` and `zsync`.
-- **Build says the ROM is not SoulSilver**: the header at offset 12 must be `IPGE`.
+- **A personal single-game build says the ROM is not SoulSilver**: its header at offset 12 must be `IPGE`.
 - **Two builds fight over `index.lock`**: only run one `build_all.sh` at a time.
 - **GBA silently missing**: `SSR_GBA_DIR` was empty or the mGBA work folder had no `mgba/LICENSE`.
   Run `tools/gba/setup_deps.sh` or the platform `setup_deps.sh`, or set `GBAW_WORK` to a
@@ -594,8 +592,8 @@ Two build paths exist and must not be confused:
   C++ and compile it. The result contains game code and stays local.
 - `tools/pc/build_all.sh`, `tools/android/build_all.sh`, `tools/mac/build_all.sh`,
   `tools/ios/build_all.sh`, `tools/switch/build_game.sh all`, `tools/switch2/build.sh`: the
-  all-games programs. The SoulSilver ROM is read only for table addresses (and the Switch 2
-  all-games build needs no ROM at all); the downloads contain no game code. These are what
+  all-games programs. They generate address-only tables without a ROM; the
+  downloads contain no game code. These are what
   releases ship. Switch 1 and Switch 2 have separate entry points and use separate build
   directories.
 
@@ -630,15 +628,15 @@ python3 tests/native_smoke.py --build-dir /tmp/ssrecomp-smoke
 python3 tools/localisation/generate_translations.py --check
 python3 tools/localisation/generate_guide_translations.py --check
 
-# Switch 1 / Switch 2 all-games builds (Switch 2 is ROM-free)
-bash tools/switch/build_game.sh all "<your SoulSilver US.nds>"
+# Switch 1 / Switch 2 all-games builds (ROM-free)
+bash tools/switch/build_game.sh all
 bash tools/switch2/build.sh
 
 # PC all-games (one of windows | linux | linux-arm64 | both), after tools/pc/setup_deps.sh
-tools/pc/build_all.sh linux "<path-to-soulsilver-us.nds>"
+tools/pc/build_all.sh linux
 
 # Android (after tools/android/setup_deps.sh installs the SDK/NDK and writes env.sh)
-tools/android/build_all.sh "<path-to-soulsilver-us.nds>"
+tools/android/build_all.sh
 
 # GBA dependency only (into build-gba-work/ or --work DIR)
 tools/gba/setup_deps.sh

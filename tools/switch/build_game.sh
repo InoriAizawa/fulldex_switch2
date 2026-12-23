@@ -5,16 +5,16 @@
 #   tools/switch/build_game.sh black2     your-black2-us.nds
 #   tools/switch/build_game.sh white2     your-white2-us.nds
 #   tools/switch/build_game.sh bw
-#   tools/switch/build_game.sh hgss       your-soulsilver-us.nds
+#   tools/switch/build_game.sh hgss
 #   tools/switch/build_game.sh white      your-white-us-or-europe.nds
-#   tools/switch/build_game.sh all        your-soulsilver-us.nds
+#   tools/switch/build_game.sh all
 #   tools/switch/build_game.sh platinum
 #
 # bw needs no ROM: one program for Black 2, White 2, Black and White that reads what it needs
 # from the player's ROM when it starts, packed as build-sd/pokemon-black2-white2-wide-switch.zip and
 # build-sd/pokemon-black-white-wide-switch.zip to share (the releases' downloads). hgss likewise packs one program for SoulSilver and HeartGold
-# (US) as build-sd/pokemon-soulsilver-heartgold-wide-switch.zip: the SoulSilver ROM is only read for
-# the addresses in its tables (tools/soulsilver/tables_only.py); none of its code goes in.
+# (US) as build-sd/pokemon-soulsilver-heartgold-wide-switch.zip: its tables come from checked-in
+# address layouts (tools/soulsilver/tables_only.py), without a ROM or game code.
 #   tools/switch/build_game.sh black      your-black-us-or-europe.nds
 #
 # platinum needs no ROM either: one program for Pokemon Platinum (English) with its function table
@@ -75,8 +75,8 @@ case "$GAME" in
     bw|hgss|all|platinum) FOLDER=; NRO= ;;
     *) fail "which game? tools/switch/build_game.sh soulsilver|hgss|all|black2|white2|black|white your-rom.nds (or bw or platinum, no ROM)" ;;
 esac
-if [[ "$SSR_SWITCH2" == 1 && "$GAME" == all && -z "$ROM" ]]; then
-    say "Using layout addresses only for the ROM-free all-games build"
+if [[ ( "$GAME" == all || "$GAME" == hgss ) && -z "$ROM" ]]; then
+    say "Using layout addresses only for the ROM-free release build"
 elif [ "$GAME" != bw ] && [ "$GAME" != platinum ]; then
     [ -n "$ROM" ] || fail "give your ROM: tools/switch/build_game.sh $GAME your-rom.nds"
     [ -f "$ROM" ] || fail "no such file: $ROM"
@@ -157,25 +157,13 @@ bw_tables() { # romfs-folder
 
 case "$GAME" in
 all)
-    # One program for all six games: SoulSilver and HeartGold's tables (addresses only, made from
-    # the SoulSilver ROM as for hgss) and the Black games' function tables in its romfs (as for bw).
+    # One program for all games: SoulSilver and HeartGold's address-only
+    # tables and the Black games' function tables in its romfs (as for bw).
     # It shows the list of the player's games when it starts (frontend/launcher.h).
     BUILD=build-switch-all
     if [ "$SSR_SWITCH2" = 1 ]; then BUILD=build-switch2-all; fi
-    if [ -z "$ROM" ]; then
-        python3 tools/recomp.py --addresses-only --layout layouts/soulsilver-us.json melonDS/src "$BUILD/layout"
-        python3 tools/apps.py --layout layouts/soulsilver-us.json "$BUILD/layout"
-        python3 tools/soulsilver/tables_only.py "$BUILD/layout" build-gen-tables
-    else
-    [ "$(dd if="$ROM" bs=1 skip=12 count=4 2>/dev/null)" = IPGE ] ||
-        fail "$ROM is not Pokemon SoulSilver (US, game code IPGE): the tables are made from it"
-    if [ ! -f gen/sources.cmake ]; then
-        say "SoulSilver's tables, from $ROM"
-        python3 tools/recomp.py --rom "$ROM" --layout layouts/soulsilver-us.json melonDS/src gen
-        python3 tools/apps.py --layout layouts/soulsilver-us.json gen
-    fi
-    python3 tools/soulsilver/tables_only.py gen build-gen-tables
-    fi
+    [ -z "$ROM" ] || fail "the all-games release takes no ROM argument"
+    bash tools/release/prepare_tables.sh
     ROMFS="$HERE/$BUILD/romfs"
     bw_tables "$ROMFS"
     cp tools/platinum/CPUE.txt "$ROMFS/funcs/CPUE.txt"
@@ -397,14 +385,8 @@ hgss)
     # from the player's ROM when the game starts. Nothing of the games is in it, so it can be
     # shared (a release's download).
     BUILD=build-switch-jit
-    [ "$(dd if="$ROM" bs=1 skip=12 count=4 2>/dev/null)" = IPGE ] ||
-        fail "$ROM is not Pokemon SoulSilver (US, game code IPGE): the tables are made from it"
-    if [ ! -f gen/sources.cmake ]; then
-        say "The game's tables, from $ROM"
-        python3 tools/recomp.py --rom "$ROM" --layout layouts/soulsilver-us.json melonDS/src gen
-        python3 tools/apps.py --layout layouts/soulsilver-us.json gen
-    fi
-    python3 tools/soulsilver/tables_only.py gen build-gen-tables
+    [ -z "$ROM" ] || fail "the HeartGold/SoulSilver release takes no ROM argument"
+    bash tools/release/prepare_tables.sh
     say "Compiling for the Switch"
     # Packed once per game, with its own title and icon in the Homebrew Menu (the same program).
     for g in soulsilver:SoulSilver heartgold:HeartGold; do

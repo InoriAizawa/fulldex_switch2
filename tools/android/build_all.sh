@@ -4,11 +4,10 @@
 # (frontend/pc_launcher.cpp). The first time it starts, the player picks the folder with their
 # ROMs (Android's folder picker); the saves go in a saves folder inside it.
 #
-#   tools/android/build_all.sh your-soulsilver-us.nds
+#   tools/android/build_all.sh
 #
-# As for the PC and Switch all-games downloads, the SoulSilver ROM is only read for the
-# addresses in SoulSilver and HeartGold's tables, and the Black games' function tables come from
-# the decompilations' symbol files: the APK holds nothing of the games.
+# The release tables come from checked-in addresses and decompilation symbol
+# files: no ROM is used or included in the APK.
 #
 # The result: build-android-dist/pokemon-ds-wide-android.apk, for arm64-v8a (phones, tablets and
 # handhelds) and x86_64 (the Android emulator on a PC). SSR_ANDROID_ABIS="arm64-v8a" makes a
@@ -34,7 +33,6 @@ if [ -f "$envfile" ]; then
     # shellcheck disable=SC1090
     . "$envfile"
 fi
-ROM="${1:-}"
 SDK="${ANDROID_SDK:-$HOME/android-sdk}"
 NDK="$SDK/ndk/27.2.12479018"
 BT="$SDK/build-tools/34.0.0"
@@ -56,11 +54,7 @@ PLATFORM=android-24   # Android 7.0 and later
 say() { printf '\n== %s\n' "$*"; }
 fail() { printf '\nerror: %s\n' "$*" >&2; exit 1; }
 
-[ -n "$ROM" ] || fail "give your SoulSilver ROM (US): tools/android/build_all.sh your-soulsilver-us.nds"
-[ -f "$ROM" ] || fail "no such file: $ROM"
-[ "$(dd if="$ROM" bs=1 skip=12 count=4 2>/dev/null)" = IPGE ] ||
-    fail "$ROM is not Pokemon SoulSilver (US, game code IPGE): the tables are made from it"
-ROM="$(cd "$(dirname "$ROM")" && pwd)/$(basename "$ROM")"
+[ "$#" -eq 0 ] || fail "the release build takes no ROM argument"
 for tool in git cmake ninja python3 curl zip javac; do
     command -v "$tool" >/dev/null || fail "$tool is not installed (Ubuntu: sudo apt install git cmake ninja-build python3 curl zip openjdk-17-jdk-headless)"
 done
@@ -87,12 +81,8 @@ fetch_symbols() { # dir url commit paths...
 
 # SoulSilver and HeartGold's tables (addresses only) and the function tables, as for the PC
 # download (tools/pc/build_all.sh).
-if [ ! -f gen/sources.cmake ]; then
-    say "SoulSilver's tables, from $ROM"
-    python3 tools/recomp.py --rom "$ROM" --layout layouts/soulsilver-us.json melonDS/src gen
-    python3 tools/apps.py --layout layouts/soulsilver-us.json gen
-fi
-python3 tools/soulsilver/tables_only.py gen build-gen-tables
+say "Generating release tables without a ROM"
+bash tools/release/prepare_tables.sh
 FUNCS="$HERE/build-android-data/funcs"
 rm -rf "$FUNCS"
 mkdir -p "$FUNCS"

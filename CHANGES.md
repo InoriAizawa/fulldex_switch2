@@ -69,6 +69,9 @@ restoring the Switch 1 workflow. The project-wide release history remains in
 - Added dependency setup helpers for PC, Android, Mac, iOS and shared GBA
   development. Downloaded tools and build dependencies go into ignored build
   folders rather than being committed as binaries.
+- Updated the all-games release builds across PC, Android, Mac, iOS and both
+  Switch models to generate address-only tables from checked-in layouts
+  without needing a ROM.
 - Restored the original Switch 1 build entry point and release layout; the
   Switch 1-specific setup wrapper and separate player packager added during
   this work were removed. Switch 1 and Switch 2 builds remain separate.

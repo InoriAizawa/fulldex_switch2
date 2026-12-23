@@ -999,16 +999,16 @@ these from the repository root:
 
 | Platform | Prepare | Build |
 |---|---|---|
-| PC (Linux/WSL2) | `tools/pc/setup_deps.sh` | `tools/pc/build_all.sh both "<your SoulSilver US.nds>"` |
-| Android | `bash tools/android/setup_deps.sh` | `tools/android/build_all.sh "<your SoulSilver US.nds>"` |
-| Mac | `bash tools/mac/setup_deps.sh` | `tools/mac/build_all.sh build-gen-tables` |
-| iPhone / iPad | `bash tools/ios/setup_deps.sh` | `tools/ios/build_all.sh build-gen-tables` |
-| Switch 1 | devkitPro (`switch-dev`, `switch-sdl2`) | `bash tools/switch/build_game.sh all "<your SoulSilver US.nds>"` |
+| PC (Linux/WSL2) | `tools/pc/setup_deps.sh` | `tools/pc/build_all.sh both` |
+| Android | `bash tools/android/setup_deps.sh` | `tools/android/build_all.sh` |
+| Mac | `bash tools/mac/setup_deps.sh` | `tools/mac/build_all.sh` |
+| iPhone / iPad | `bash tools/ios/setup_deps.sh` | `tools/ios/build_all.sh` |
+| Switch 1 | devkitPro (`switch-dev`, `switch-sdl2`) | `bash tools/switch/build_game.sh all` |
 | Switch 2 | `bash tools/switch2/setup_deps.sh` | `bash tools/switch2/build.sh` |
 
-The PC and Android builds read your SoulSilver US ROM only for table addresses and produce
-`build-gen-tables/`, which the Mac and iOS builds reuse (no ROM is needed there). The Switch 1
-build reads the SoulSilver ROM for tables; the Switch 2 all-games build is ROM-free.
+All the all-games release builds generate address tables from checked-in
+layouts without a ROM. Mac and iOS can also use an existing
+`build-gen-tables/` folder.
 You still need your own ROMs to play, and no ROM, save, key or Nintendo artwork
 is included. The setup scripts install packages with `sudo`
 unless `--no-packages` is passed. PC, Android and Switch setups run on Linux or WSL2 (with

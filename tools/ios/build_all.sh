@@ -4,7 +4,7 @@
 # (AltStore, SideStore, Sideloadly and the like sign it with the player's own Apple ID):
 # build-ios-dist/pokemon-ds-wide-ios.ipa.
 #
-#   tools/ios/build_all.sh TABLES [ART] [ICON]
+#   tools/ios/build_all.sh [TABLES] [ART] [ICON]
 #
 # TABLES, ART and ICON as for tools/mac/build_all.sh (SoulSilver and HeartGold's tables, made
 # without a ROM here; the game list's pictures; the app's icon). SSR_IOS_TARGET=simulator builds
@@ -25,7 +25,12 @@ if [ -f "$envfile" ]; then
     # shellcheck disable=SC1090
     . "$envfile"
 fi
-TABLES="$(cd "${1:?which tables folder? tools/ios/build_all.sh TABLES [ART] [ICON]}" && pwd)"
+if [ -n "${1:-}" ]; then
+    TABLES="$(cd "$1" && pwd)"
+else
+    bash tools/release/prepare_tables.sh
+    TABLES="$HERE/build-gen-tables"
+fi
 # GBA games, when the inputs packed them (gba.env) or the caller set SSR_GBA_DIR.
 if [ -z "${SSR_GBA_DIR:-}" ] && [ -f "$(dirname "$TABLES")/gba.env" ]; then
     set -a

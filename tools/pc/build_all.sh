@@ -3,14 +3,13 @@
 # White 2, SoulSilver, HeartGold and Platinum) with a game list when it starts
 # (frontend/pc_launcher.cpp). The player puts their ROMs in its roms folder and picks a game.
 #
-#   tools/pc/build_all.sh windows      your-soulsilver-us.nds
-#   tools/pc/build_all.sh linux        your-soulsilver-us.nds
-#   tools/pc/build_all.sh linux-arm64  your-soulsilver-us.nds
-#   tools/pc/build_all.sh both         your-soulsilver-us.nds
+#   tools/pc/build_all.sh windows
+#   tools/pc/build_all.sh linux
+#   tools/pc/build_all.sh linux-arm64
+#   tools/pc/build_all.sh both
 #
-# As for the Switch's all-games download (tools/switch/build_game.sh all), the SoulSilver ROM is
-# only read for the addresses in SoulSilver and HeartGold's tables, and the Black games' function
-# tables come from the decompilations' symbol files: the downloads hold nothing of the games.
+# All release tables come from checked-in address layouts and decompilation
+# symbol files: no ROM is used or included in the download.
 #
 # The results, in build-pc-dist/:
 #   pokemon-ds-wide-pc-windows-x86_64.zip   Pokemon Fulldex.exe, SDL2.dll, data/, roms/
@@ -48,7 +47,6 @@ if [ -f "$envfile" ]; then
 fi
 PC_DEPS="${FULLDEX_PC_DEPS:-$HERE/build-pc-deps}"
 TARGET="${1:-}"
-ROM="${2:-}"
 BW2_DECOMP=https://github.com/fuddlesworth/pokebw2.git
 BW2_COMMIT=753b3fd97683fc619bb98b52e7276afac3d5e32f
 W2_COMMIT=be2c125a700c23702ba1c5a4ef63e0e970bcc87a
@@ -66,13 +64,9 @@ fail() { printf '\nerror: %s\n' "$*" >&2; exit 1; }
 
 case "$TARGET" in
     windows|linux|linux-arm64|both) ;;
-    *) fail "which? tools/pc/build_all.sh windows|linux|linux-arm64|both your-soulsilver-us.nds" ;;
+    *) fail "which? tools/pc/build_all.sh windows|linux|linux-arm64|both" ;;
 esac
-[ -n "$ROM" ] || fail "give your SoulSilver ROM (US): tools/pc/build_all.sh $TARGET your-soulsilver-us.nds"
-[ -f "$ROM" ] || fail "no such file: $ROM"
-[ "$(dd if="$ROM" bs=1 skip=12 count=4 2>/dev/null)" = IPGE ] ||
-    fail "$ROM is not Pokemon SoulSilver (US, game code IPGE): the tables are made from it"
-ROM="$(cd "$(dirname "$ROM")" && pwd)/$(basename "$ROM")"
+[ "$#" -eq 1 ] || fail "release builds take only a target; no ROM is needed"
 for tool in git cmake ninja python3 curl; do
     command -v "$tool" >/dev/null || fail "$tool is not installed (Ubuntu: sudo apt install git cmake ninja-build python3 curl)"
 done
@@ -104,13 +98,9 @@ fetch_symbols() { # dir url commit paths...
     git -C "$dir" checkout -q --force FETCH_HEAD
 }
 
-# SoulSilver and HeartGold's tables (addresses only), as for the Switch.
-if [ ! -f gen/sources.cmake ]; then
-    say "SoulSilver's tables, from $ROM"
-    python3 tools/recomp.py --rom "$ROM" --layout layouts/soulsilver-us.json melonDS/src gen
-    python3 tools/apps.py --layout layouts/soulsilver-us.json gen
-fi
-python3 tools/soulsilver/tables_only.py gen build-gen-tables
+# SoulSilver and HeartGold's address-only release tables.
+say "Generating release tables without a ROM"
+bash tools/release/prepare_tables.sh
 
 # The function tables (made without a ROM: the program reads the few bytes they need from the
 # player's ROM), one per game, in data/funcs beside the program.
@@ -269,25 +259,28 @@ fi
 stage_aarch64_deps() {
     A64_STAGE="$PC_DEPS/aarch64-stage"
     local inc="$A64_STAGE/include" lib="$A64_STAGE/lib"
+    # Host headers normally live in /usr/include; SSR_PC_INCLUDE_DIR allows a
+    # locally extracted development prefix instead of a system install.
+    local host_inc="${SSR_PC_INCLUDE_DIR:-/usr/include}"
     mkdir -p "$inc" "$lib/pkgconfig"
     local missing=()
     local need
     for need in X11/Xlib.h wayland-client.h EGL/egl.h alsa/asoundlib.h pulse/pulseaudio.h \
             xkbcommon/xkbcommon.h gbm.h xf86drm.h libudev.h libdecor-0/libdecor.h; do
-        [ -e "/usr/include/$need" ] || missing+=("$need")
+        [ -e "$host_inc/$need" ] || missing+=("$need")
     done
     if [ "${#missing[@]}" -gt 0 ]; then
         fail "ARM64 Linux needs the same headers as the x86_64 build, and these are missing: ${missing[*]} (Ubuntu: sudo apt install libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev libxrender-dev libxss-dev libwayland-dev libxkbcommon-dev libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libasound2-dev libpulse-dev libudev-dev)"
     fi
     local name
     for name in X11 alsa pulse xkbcommon EGL KHR GLES2 GLES3 GL libdrm libdecor-0; do
-        [ -e "/usr/include/$name" ] && ln -sfn "/usr/include/$name" "$inc/$name"
+        [ -e "$host_inc/$name" ] && ln -sfn "$host_inc/$name" "$inc/$name"
     done
     for name in wayland-client.h wayland-client-core.h wayland-client-protocol.h wayland-egl.h \
             wayland-cursor.h wayland-util.h wayland-version.h wayland-server.h \
             wayland-server-core.h wayland-server-protocol.h xf86drm.h xf86drmMode.h gbm.h \
             libudev.h libdecor.h samplerate.h sndio.h; do
-        [ -f "/usr/include/$name" ] && ln -sfn "/usr/include/$name" "$inc/$name"
+        [ -f "$host_inc/$name" ] && ln -sfn "$host_inc/$name" "$inc/$name"
     done
     # A shared library whose file name is the name programs open at run time. Nothing is copied
     # out of it: SDL only records that name, and the game's EGL calls are resolved then too.
@@ -378,6 +371,9 @@ build_linux() {
         build_dir=build-pc-linux-aarch64
         ad_name=AppDir-aarch64
         stage_aarch64_deps
+        # Cross sysroot normally lives in /usr/aarch64-linux-gnu; SSR_A64_SYSROOT
+        # allows a locally extracted cross prefix instead of a system install.
+        local a64_sysroot="${SSR_A64_SYSROOT:-/usr/aarch64-linux-gnu}"
         sdl_cmake=(-DCMAKE_TOOLCHAIN_FILE="$HERE/tools/pc/aarch64-linux-gnu.cmake"
             -DCMAKE_INSTALL_PREFIX="$PC_DEPS/SDL2-$SDL_VERSION-$tag/prefix")
         game_cmake=(-DCMAKE_TOOLCHAIN_FILE="$HERE/tools/pc/aarch64-linux-gnu.cmake"
@@ -400,7 +396,7 @@ build_linux() {
         if [ "$arch" = aarch64 ]; then
             # pkg-config must see the stand-in libraries, not the machine's x86_64 ones.
             PKG_CONFIG_PATH="$A64_STAGE/lib/pkgconfig" PKG_CONFIG_LIBDIR="$A64_STAGE/lib/pkgconfig" \
-            SSR_A64_FIND_ROOT="${A64_STAGE};/usr/aarch64-linux-gnu" \
+            SSR_A64_FIND_ROOT="${A64_STAGE};${a64_sysroot}" \
             cmake -S "$LSDL/SDL2-$SDL_VERSION" -B "$LSDL/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
                 -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF -DSDL_RPATH=OFF "${sdl_cmake[@]}" >/dev/null
         else
@@ -429,7 +425,7 @@ build_linux() {
     [ -z "$extra" ] || fail "the SDL2 built for the download needs more than the C library: $extra"
     say "Compiling for Linux ($arch)"
     if [ "$arch" = aarch64 ]; then
-        SSR_A64_FIND_ROOT="${LSDL}/prefix;${A64_STAGE};/usr/aarch64-linux-gnu" \
+        SSR_A64_FIND_ROOT="${LSDL}/prefix;${A64_STAGE};${a64_sysroot}" \
         PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR=/nonexistent \
         cmake -S . -B "$build_dir" "${COMMON[@]}" "${game_cmake[@]}" >/dev/null
     else

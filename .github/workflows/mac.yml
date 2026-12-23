@@ -3,7 +3,7 @@
 # download > Run workflow); the zips are then the run's artifacts.
 #
 # Its inputs come from a draft (unpublished) release, mac-build-inputs: SoulSilver and
-# HeartGold's tables (addresses only, made from the maintainer's ROM by tables_only.py), the
+# HeartGold's tables (addresses only, generated from checked-in layouts), the
 # game list's pictures and the icon. No ROM, save or game code is ever given to this workflow.
 name: Mac download
 

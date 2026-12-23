@@ -6,8 +6,11 @@ From the repository root:
 
 ```bash
 bash tools/android/setup_deps.sh
-tools/android/build_all.sh "<your SoulSilver US.nds>"
+tools/android/build_all.sh
 ```
+
+The release build generates address-only tables from checked-in layouts; no
+ROM is needed to build it.
 
 `setup_deps.sh` installs the host packages on Debian/Ubuntu, downloads Android command-line
 tools (version `11076708`, SHA-1 verified), installs `platform-tools`,

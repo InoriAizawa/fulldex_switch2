@@ -3,11 +3,10 @@
 # frontend/pc_launcher.cpp), on a Mac, for its own processor (Apple silicon or Intel), zipped as
 # build-mac-dist/pokemon-ds-wide-pc-macos-<arm64|x86_64>.zip.
 #
-#   tools/mac/build_all.sh TABLES [ART] [ICON]
+#   tools/mac/build_all.sh [TABLES] [ART] [ICON]
 #
-# TABLES: SoulSilver and HeartGold's tables (addresses only: tools/soulsilver/tables_only.py, the
-# build-gen-tables folder that tools/pc/build_all.sh makes from the builder's ROM), so that no ROM
-# is needed here. ART: the game list's pictures (as SSR_PC_ART); ICON: the app's icon (a square
+# TABLES: optional address-only tables; generated from checked-in layouts when
+# omitted. ART: the game list's pictures (as SSR_PC_ART); ICON: the app's icon (a square
 # JPEG or PNG). The function tables come from the decompilations' symbol files, as on a PC.
 #
 # The app keeps the ROMs, saves and settings in ~/Library/Application Support/Pokemon DS
@@ -26,7 +25,12 @@ if [ -f "$envfile" ]; then
     # shellcheck disable=SC1090
     . "$envfile"
 fi
-TABLES="$(cd "${1:?which tables folder? tools/mac/build_all.sh TABLES [ART] [ICON]}" && pwd)"
+if [ -n "${1:-}" ]; then
+    TABLES="$(cd "$1" && pwd)"
+else
+    bash tools/release/prepare_tables.sh
+    TABLES="$HERE/build-gen-tables"
+fi
 # GBA games, when the Mac inputs packed them (gba.env) or the caller set SSR_GBA_DIR.
 if [ -z "${SSR_GBA_DIR:-}" ] && [ -f "$(dirname "$TABLES")/gba.env" ]; then
     set -a
